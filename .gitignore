@@ -1,0 +1,12 @@
+config.ini
+venv/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+_respaldo_*/
+.pytest_cache/
+resultado_pruebas.txt
+*.zip
+diagnostico_*.txt
+*.bak
