@@ -1,4 +1,5 @@
 """Sincronización sin red ni MariaDB: una conexión simulada reproduce las situaciones delicadas."""
+import copy
 import gc
 import io
 import json
@@ -9,11 +10,12 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import pymysql  # noqa: E402
 from PySide6.QtCore import QObject  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from hinord.sync import hilo  # noqa: E402
-from hinord.sync.agente import LOTE, ErrorSync, Sincronizador  # noqa: E402
+from hinord.sync.agente import LOTE, ErrorAplicar, ErrorSync, Sincronizador  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
@@ -24,8 +26,9 @@ class BaseFalsa:
     def __init__(self):
         self.cambios = {}            # id -> (tabla, pk_json, op)
         self.estado = {}
-        self.filas = {}              # (tabla, pk) -> dict
+        self.filas = {}              # (tabla, pk) -> dict; «nombre» es único, como una llave UNIQUE
         self.sql = []
+        self._copia = None
 
     def anotar(self, id_, tabla, pk, op='U'):
         self.cambios[id_] = (tabla, json.dumps([pk]), op)
@@ -34,6 +37,18 @@ class BaseFalsa:
 
     def cursor(self):
         return CursorFalso(self)
+
+    # Transacción: se guarda una copia al empezar y se restaura si se deshace.
+    def begin(self):
+        self._copia = copy.deepcopy((self.cambios, self.estado, self.filas))
+
+    def commit(self):
+        self._copia = None
+
+    def rollback(self):
+        if self._copia is not None:
+            self.cambios, self.estado, self.filas = self._copia
+            self._copia = None
 
 
 class CursorFalso:
@@ -68,6 +83,19 @@ class CursorFalso:
             self.resultado = [{'valor': v}] if v is not None else []
         elif s.startswith('REPLACE INTO hinord_sync_estado'):
             b.estado[params[0]] = params[1]
+        elif s.startswith('SET '):
+            pass
+        elif s.startswith('SELECT COLUMN_NAME c FROM information_schema.COLUMNS'):
+            self.resultado = [{'c': 'id'}, {'c': 'nombre'}]
+        elif s.startswith('INSERT INTO `'):
+            tabla = s.split('`')[1]
+            columnas = [c.strip(' `') for c in s.split('(')[1].split(')')[0].split(',')]
+            fila = dict(zip(columnas, params))
+            if len(str(fila.get('nombre', ''))) > 20:                  # modo estricto de MariaDB
+                raise pymysql.err.DataError(1406, "Data too long for column 'nombre' at row 1")
+            b.filas[(tabla, fila['id'])] = fila
+        elif s.startswith('DELETE FROM `'):
+            b.filas.pop((s.split('`')[1], params[0]), None)
         else:
             raise AssertionError(f'SQL no previsto en la prueba: {s}')
         return len(self.resultado)
@@ -137,6 +165,60 @@ class Subida(unittest.TestCase):
         self.s._llamar = lambda *a, **k: self.fail('no debía llamar a la web')
         self.assertEqual(self.s.bajar(self.base, {'insumo': ['id']}), 0)
         self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), 0)
+
+
+class Bajada(unittest.TestCase):
+    """Lo que llega de la web se aplica por lotes completos: o todo el lote junto con su marca «bajado hasta», o nada."""
+
+    def setUp(self):
+        self.base = BaseFalsa()
+        self.base.filas[('insumo', 1)] = {'id': 1, 'nombre': 'Sal'}
+        self.base.filas[('insumo', 2)] = {'id': 2, 'nombre': 'Jeringa'}
+        self.s = Sincronizador(url='http://127.0.0.1:9/api/sync.php', token='token-de-prueba-0123456789')
+        self.respuesta = {}
+        self.s._llamar = lambda accion, **datos: dict(self.respuesta, ok=True)
+
+    def test_lote_correcto_se_aplica_con_su_marca(self):
+        self.respuesta = {'cambios': [dict(t='insumo', pk=[3], op='U', fila={'id': 3, 'nombre': 'Aguja'}),
+                                      dict(t='insumo', pk=[1], op='D', fila=None)], 'hasta': 40}
+        self.assertEqual(self.s.bajar(self.base, {'insumo': ['id']}), 2)
+        self.assertEqual(sorted(k[1] for k in self.base.filas), [2, 3])
+        self.assertEqual(self.base.estado['pull_hasta'], '40')
+
+    def test_si_una_fila_falla_no_queda_nada_del_lote(self):
+        antes = copy.deepcopy(self.base.filas)
+        self.respuesta = {'cambios': [dict(t='insumo', pk=[3], op='U', fila={'id': 3, 'nombre': 'Aguja'}),
+                                      dict(t='insumo', pk=[4], op='U', fila={'id': 4, 'nombre': 'Un nombre demasiado largo para la columna'}),
+                                      dict(t='insumo', pk=[2], op='D', fila=None)], 'hasta': 41}
+        with self.assertRaises(ErrorAplicar) as ctx:
+            self.s.bajar(self.base, {'insumo': ['id']})
+        texto = str(ctx.exception)
+        self.assertIn('«insumo»', texto)
+        self.assertIn('[4]', texto)
+        self.assertIn('Data too long', texto)
+        self.assertIsInstance(ctx.exception, ErrorSync)                       # sincronizar.py lo sigue mostrando
+        self.assertEqual(self.base.filas, antes)                              # ni la fila 3 ni el borrado de la 2
+        self.assertNotIn('pull_hasta', self.base.estado)                      # se volverá a pedir el mismo lote
+
+    def test_hilo_avisa_el_dato_que_choca_y_no_dice_sin_conexion(self):
+        textos = []
+        h = hilo.HiloSync()
+
+        class SincronizadorConConflicto:
+            def __init__(self, parar=None):
+                pass
+
+            def ciclo(self):
+                h._salir = True
+                raise ErrorAplicar('No se pudo aplicar un cambio de la web en la tabla «registro» (fila [7]): Duplicate entry')
+
+        h.estado.connect(lambda texto, ok: textos.append((texto, ok)))
+        with patch.object(hilo, 'Sincronizador', SincronizadorConConflicto), patch.object(hilo, 'config_sync', return_value={'intervalo': 10}):
+            h.run()                                                           # en este mismo hilo: una sola vuelta
+        self.assertEqual(len(textos), 1)
+        self.assertTrue(textos[0][0].startswith('⚠'), textos)
+        self.assertNotIn('Sin conexión', textos[0][0])
+        self.assertFalse(textos[0][1])
 
 
 class CerrarSesion(unittest.TestCase):

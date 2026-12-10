@@ -4,7 +4,7 @@ import time
 from PySide6.QtCore import QThread, Signal
 
 from ..config import config_sync
-from .agente import ErrorSync, Sincronizador
+from .agente import ErrorAplicar, ErrorSync, Sincronizador
 
 # Hilos que siguen terminando un envío después de cerrar la ventana o la sesión. Se guardan aquí para que nada los
 # destruya mientras corren: destruir un QThread en marcha cierra el programa de golpe.
@@ -55,6 +55,8 @@ class HiloSync(QThread):
                     self.estado.emit(f"● En línea · sincronizado {hora}", True)
                     if r["bajados"]:
                         self.cambios_bajados.emit(r["bajados"])
+                except ErrorAplicar as e:       # hay conexión, pero un dato de la web choca con uno local
+                    self.estado.emit(f"⚠ {e}", False)
                 except ErrorSync as e:
                     self.estado.emit(f"○ Sin conexión · los cambios se enviarán al volver ({e})", False)
                 except Exception as e:  # base local caída, etc.: que nunca tumbe el programa

@@ -16,6 +16,8 @@ import logging
 import urllib.error
 import urllib.request
 
+import pymysql
+
 from ..config import config_sync, es_local, sync_activo  # noqa: F401  (se reexportan)
 from .. import seguridad
 from ..conexion import conectar
@@ -29,6 +31,11 @@ log = logging.getLogger(__name__)
 
 class ErrorSync(Exception):
     pass
+
+
+class ErrorAplicar(ErrorSync):
+    """Un cambio que llegó de la web no se pudo guardar en esta base (por ejemplo, choca con un dato local).
+    No es falta de conexión: hay que revisar la fila que nombra el mensaje."""
 
 
 def sin_llaves_foraneas(ddl: str) -> str:
@@ -224,33 +231,56 @@ class Sincronizador:
 
     # ---------- bajar ----------
     def bajar(self, con, tablas) -> int:
+        """Trae de la web los cambios, de a LOTE, y aplica cada lote en UNA transacción junto con la marca «bajado hasta».
+
+        Antes cada fila se guardaba por separado: si una fallaba (por ejemplo, un IDICA repetido), las anteriores del lote
+        quedaban aplicadas y las siguientes no, y el error solo decía «Sincronización detenida». Ahora un fallo deshace el
+        lote completo y lanza ErrorAplicar con la tabla y la fila que no se pudo guardar.
+        """
         total = 0
         while not self.parar():
             with con.cursor() as cur:
                 desde = int(self._estado(cur, "pull_hasta"))
             res = self._llamar("pull", desde=desde, limite=LOTE)
             cambios = res.get("cambios", [])
-            with con.cursor() as cur:
-                cur.execute("SET @hinord_sync=1")
-                cur.execute("SET FOREIGN_KEY_CHECKS=0")
+            con.begin()
+            try:
+                with con.cursor() as cur:
+                    cur.execute("SET @hinord_sync=1")
+                    cur.execute("SET FOREIGN_KEY_CHECKS=0")
+                    try:
+                        for c in cambios:
+                            self._aplicar(cur, tablas, c)
+                    finally:
+                        cur.execute("SET FOREIGN_KEY_CHECKS=1")
+                        cur.execute("SET @hinord_sync=NULL")
+                    self._guardar_estado(cur, "pull_hasta", res.get("hasta", desde))
+                con.commit()
+            except BaseException:
                 try:
-                    for c in cambios:
-                        t = c["t"]
-                        if t not in tablas:
-                            continue
-                        if c["op"] == "D" or not c.get("fila"):
-                            cond = " AND ".join(f"{_q(k)}=%s" for k in tablas[t])
-                            cur.execute(f"DELETE FROM {_q(t)} WHERE {cond}", c["pk"])
-                        else:
-                            self._upsert(cur, t, c["fila"])
-                finally:
-                    cur.execute("SET FOREIGN_KEY_CHECKS=1")
-                    cur.execute("SET @hinord_sync=NULL")
-                self._guardar_estado(cur, "pull_hasta", res.get("hasta", desde))
+                    con.rollback()
+                except pymysql.MySQLError:
+                    pass                      # conexión caída: MariaDB deshace la transacción sola
+                raise
             total += len(cambios)
             if len(cambios) < LOTE:
                 return total
         return total
+
+    def _aplicar(self, cur, tablas, c) -> None:
+        t = c["t"]
+        if t not in tablas:
+            return
+        try:
+            if c["op"] == "D" or not c.get("fila"):
+                cond = " AND ".join(f"{_q(k)}=%s" for k in tablas[t])
+                cur.execute(f"DELETE FROM {_q(t)} WHERE {cond}", c["pk"])
+            else:
+                self._upsert(cur, t, c["fila"])
+        except pymysql.MySQLError as e:
+            motivo = e.args[-1] if e.args else e
+            raise ErrorAplicar(f"No se pudo aplicar un cambio de la web en la tabla «{t}» (fila {c.get('pk')}): {motivo}. "
+                               "No se aplicó nada de ese lote; corrija ese dato y se reintentará solo.") from e
 
     @staticmethod
     def _upsert(cur, t, fila):
