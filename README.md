@@ -50,7 +50,7 @@ Recomendaciones con IA (RecomendacionesIA/GeminiIA): requieren una clave de API 
 Los usuarios se crean y se cambian en el programa de escritorio. Las contraseñas se guardan con hash (PBKDF2-SHA256, `hinord/seguridad.py`) y, al sincronizar, el escritorio envía a la web solo ese hash (`api/sync.php`, acción `usuarios`). Así el mismo usuario y la misma contraseña sirven en los dos lados. Si una contraseña antigua estaba en texto plano, se convierte sola la primera vez.
 
 ## Pruebas
-`bash ejecutar_pruebas.sh` crea una copia aislada de la base (`ganadb_test`) y ejecuta todas las pruebas. Las de sincronización necesitan además PHP y `HINORD_SYNC_TEST=1`, `HINORD_TEST_DB_PASSWORD=<clave de hinord_user>`.
+Primero instale las dependencias de desarrollo (`pip install -r requirements-dev.txt`, agrega pytest). Después, `bash ejecutar_pruebas.sh` crea una copia aislada de la base (`ganadb_test`) y ejecuta todas las pruebas. Las de sincronización necesitan además PHP y `HINORD_SYNC_TEST=1`, `HINORD_TEST_DB_PASSWORD=<clave de hinord_user>`.
 
 ## Base de datos y página web
 `schema.sql` y `datos_demo.sql` están en el repositorio de la página web (`Pagina-HINORD/database`). Este repositorio contiene solo la aplicación de escritorio.

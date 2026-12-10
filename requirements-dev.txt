@@ -1,0 +1,4 @@
+# Para desarrollar y ejecutar las pruebas: lo del programa más pytest.
+#   pip install -r requirements-dev.txt
+-r requirements.txt
+pytest>=8
