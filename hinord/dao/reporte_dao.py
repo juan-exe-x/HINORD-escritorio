@@ -5,8 +5,10 @@ from contextlib import closing
 from datetime import date
 from decimal import Decimal
 from ..conexion import conectar
+from ..reglas import ESTADOS_FUERA_DEL_HATO, ESTADOS_GESTACION_ACTIVA
 from ..seguridad import texto_para_hoja
 from .esquema import asegurar
+from .gestacion_dao import EN_EL_HATO
 from .insumo_dao import ErrorInsumo, errores
 from .prevencion_dao import PrevencionDAO
 
@@ -41,7 +43,10 @@ class ReporteDAO:
         litros = self._suma('SELECT COALESCE(SUM(p.litros),0) AS t FROM produccion_leche p LEFT JOIN hinord_anulacion_produccion_leche a ON a.id_produccion=p.id_produccion '
                             'WHERE a.id_produccion IS NULL AND p.fecha BETWEEN %s AND %s', desde, hasta)
         hato = self.consultar("SELECT COUNT(*) AS total,COALESCE(SUM(sexo='HEMBRA'),0) AS hembras,COALESCE(SUM(sexo='MACHO'),0) AS machos FROM registro WHERE estado_animal='Activo'")[0]
-        gestantes = self.consultar("SELECT COUNT(*) AS n FROM gestacion WHERE estado IN ('pendiente_confirmacion','gestante_confirmada','confirmada','en_curso')")[0]['n']
+        # Solo vacas que siguen en la finca: una vendida o muerta con el servicio sin cerrar no cuenta como gestante.
+        gestantes = self.consultar(f"SELECT COUNT(*) AS n FROM gestacion g JOIN registro r ON r.idregistro=g.id_vaca "
+                                   f"WHERE g.estado IN ({','.join(['%s'] * len(ESTADOS_GESTACION_ACTIVA))}) AND {EN_EL_HATO}",
+                                   (*ESTADOS_GESTACION_ACTIVA, *ESTADOS_FUERA_DEL_HATO))[0]['n']
         pendientes = PrevencionDAO().pendientes(30, hoy)
         return dict(ingresos_leche=leche, ingresos_animales=animales, ingresos=leche + animales, gastos=compras, balance=leche + animales - compras,
                     litros=litros, animales=hato['total'], hembras=int(hato['hembras']), machos=int(hato['machos']), gestantes=gestantes,

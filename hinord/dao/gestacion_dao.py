@@ -8,9 +8,15 @@ import pymysql
 
 from ..conexion import conectar, transaccion
 from ..modelos.reproduccion import Gestacion
-from ..reglas import ReglaNegocioError, calcular_fecha_parto, estado_por_confirmacion
+from ..reglas import (ESTADOS_FUERA_DEL_HATO, ESTADOS_GESTACION_ACTIVA, TIPOS_FECUNDACION, ReglaNegocioError, calcular_fecha_parto,
+                      estado_por_confirmacion)
 
 log = logging.getLogger(__name__)
+
+# Condición SQL (con alias r = registro de la vaca) para dejar fuera las gestaciones de vacas vendidas o muertas.
+# La vista v_gestaciones_activas no lo filtra; se aplica aquí, en el panel y en los reportes. Parámetros: ESTADOS_FUERA_DEL_HATO.
+EN_EL_HATO = f"COALESCE(r.estado_animal, '') NOT IN ({', '.join(['%s'] * len(ESTADOS_FUERA_DEL_HATO))})"
+_ACTIVA = f"g.estado IN ({', '.join(['%s'] * len(ESTADOS_GESTACION_ACTIVA))})"
 
 _ORIGEN = """CASE WHEN g.tipo_fecundacion = 'Monta Natural' THEN CONCAT(rt.nombre, ' (', rt.IDICA, ')')
              WHEN g.tipo_fecundacion = 'Inseminacion Artificial' THEN CONCAT('IA: ', ls.codigo_lote)
@@ -39,11 +45,28 @@ class GestacionDAO:
 
         Calcula la fecha de parto (+283 días) y el número de servicio. Si es inseminación con lote, descuenta la dosis
         en la MISMA operación (en Java eran dos pasos y, si no quedaban dosis, igual se guardaba la gestación).
-        Lanza ReglaNegocioError si el lote no tiene dosis.
+        Lanza ReglaNegocioError si el lote no tiene dosis, si el tipo de fecundación no existe, si la vaca no es una
+        hembra activa o si ya tiene un servicio abierto (antes se aceptaba y quedaban dos gestaciones activas a la vez).
         """
+        if g.tipo_fecundacion not in TIPOS_FECUNDACION:
+            raise ReglaNegocioError("El tipo de fecundación no es válido.")
         g.fecha_parto_estimada = calcular_fecha_parto(g.fecha_servicio)
         try:
             with transaccion() as cur:
+                cur.execute("SELECT nombre, sexo, estado_animal FROM registro WHERE idregistro = %s FOR UPDATE", (g.id_vaca,))
+                vaca = cur.fetchone()
+                if not vaca:
+                    raise ReglaNegocioError("La vaca no existe.")
+                if str(vaca["sexo"] or "").strip().upper() != "HEMBRA":
+                    raise ReglaNegocioError(f"{vaca['nombre']} no está registrada como hembra.")
+                if vaca["estado_animal"] != "Activo":
+                    raise ReglaNegocioError(f"{vaca['nombre']} no está activa (estado: {vaca['estado_animal'] or 'sin estado'}).")
+                cur.execute(f"SELECT g.id_gestacion FROM gestacion g WHERE g.id_vaca = %s AND {_ACTIVA} LIMIT 1",
+                            (g.id_vaca, *ESTADOS_GESTACION_ACTIVA))
+                abierta = cur.fetchone()
+                if abierta:
+                    raise ReglaNegocioError(f"{vaca['nombre']} ya tiene un servicio abierto (n.º {abierta['id_gestacion']}). Si no quedó preñada, "
+                                            "confírmelo como «No Gestante»; si ya parió, registre el parto. Después registre el nuevo servicio.")
                 if g.numero_servicio <= 0:
                     cur.execute("SELECT COUNT(*) AS n FROM gestacion WHERE id_vaca = %s", (g.id_vaca,))
                     g.numero_servicio = int(cur.fetchone()["n"]) + 1
@@ -82,7 +105,9 @@ class GestacionDAO:
             raise ValueError("No se pudo consultar reproducción. Revise la conexión y las vistas SQL.") from e
 
     def obtener_activas(self) -> List[Gestacion]:
-        return self._consultar("SELECT * FROM v_gestaciones_activas ORDER BY dias_para_parto ASC")
+        """Gestaciones abiertas de vacas que siguen en la finca (las de vacas vendidas o muertas ya no se muestran)."""
+        return self._consultar(f"SELECT v.* FROM v_gestaciones_activas v JOIN registro r ON r.idregistro = v.id_vaca "
+                               f"WHERE {EN_EL_HATO} ORDER BY v.dias_para_parto ASC", ESTADOS_FUERA_DEL_HATO)
 
     def obtener_por_vaca(self, id_vaca: int) -> List[Gestacion]:
         return self._consultar(

@@ -5,11 +5,13 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 
 from hinord.conexion import conectar
+from hinord.dao.dashboard_dao import DashboardDAO
 from hinord.dao.gestacion_dao import GestacionDAO
 from hinord.dao.historial_dao import HistorialDAO
 from hinord.dao.lote_semen_dao import LoteSemenDAO
 from hinord.dao.parto_dao import PartoDAO
 from hinord.dao.registro_dao import RegistroDAO
+from hinord.dao.reporte_dao import ReporteDAO
 from hinord.modelos.reproduccion import CriaNueva, Gestacion, LoteSemen
 from hinord.reglas import (DIAS_GESTACION, ReglaNegocioError, alerta_parto, calcular_fecha_parto, estado_por_confirmacion)
 
@@ -85,9 +87,50 @@ class PruebasGestacion(Base):
         self.assertGreater(dao.insertar(g1), 0)
         self.assertEqual((g1.numero_servicio, g1.fecha_parto_estimada), (1, calcular_fecha_parto(g1.fecha_servicio)))
         self.assertEqual(lotes.obtener_por_id(lote.id_lote).dosis_disponibles, 1)
+        self.assertTrue(dao.confirmar(g1.id_gestacion, "No Gestante"))          # no quedó preñada: se puede volver a servir
         g2 = servicio(vaca, "Inseminacion Artificial", id_lote_semen=lote.id_lote)
-        dao.insertar(g2)
+        self.assertGreater(dao.insertar(g2), 0)
         self.assertEqual(g2.numero_servicio, 2)
+        self.assertEqual(lotes.obtener_por_id(lote.id_lote).dosis_disponibles, 0)
+
+    def test_no_se_sirve_una_vaca_con_servicio_abierto(self):
+        vaca, lotes, dao = crear_vaca(5), LoteSemenDAO(), GestacionDAO()
+        lotes.insertar(LoteSemen(codigo_lote="TEST-ABIERTO", dosis_disponibles=3))
+        lote = lotes.buscar_por_codigo("TEST-ABIERTO")[0]
+        gid = dao.insertar(servicio(vaca))
+        with self.assertRaisesRegex(ReglaNegocioError, "servicio abierto"):
+            dao.insertar(servicio(vaca, "Inseminacion Artificial", id_lote_semen=lote.id_lote))
+        self.assertEqual(lotes.obtener_por_id(lote.id_lote).dosis_disponibles, 3)            # no se gastó la dosis
+        self.assertTrue(dao.confirmar(gid, "Ecografia"))                                     # gestante confirmada: sigue abierta
+        with self.assertRaises(ReglaNegocioError):
+            dao.insertar(servicio(vaca))
+        self.assertEqual(dao.contar_servicios_vaca(vaca), 1)
+
+    def test_solo_hembras_activas_y_tipos_validos(self):
+        dao = GestacionDAO()
+        toro = RegistroDAO().guardar("ToroPrueba6", BASE + 6, date(2018, 1, 1), "Brahman", "MACHO", 8, 800.0, "Toro", "Activo")
+        vendida = RegistroDAO().guardar("VendidaPrueba7", BASE + 7, date(2019, 1, 1), "Holstein", "HEMBRA", 7, 450.0, "Vaca", "Vendido")
+        vaca = crear_vaca(8)
+        for id_vaca, tipo, texto in [(toro, "Monta Natural", "hembra"), (vendida, "Monta Natural", "no está activa"),
+                                     (vaca, "Clonación", "tipo de fecundación"), (0, "Monta Natural", "no existe")]:
+            with self.subTest(texto=texto), self.assertRaisesRegex(ReglaNegocioError, texto):
+                dao.insertar(servicio(id_vaca, tipo))
+        self.assertEqual([dao.contar_servicios_vaca(v) for v in (toro, vendida, vaca)], [0, 0, 0])
+
+    def test_vaca_vendida_o_muerta_no_cuenta_como_gestante(self):
+        vaca, dao = crear_vaca(9), GestacionDAO()
+        gid = dao.insertar(servicio(vaca, dias_atras=275))                                    # parto en 8 días
+        hoy = date.today()
+        antes = ReporteDAO().resumen(hoy, hoy)['gestantes']
+        self.assertIn(gid, [a.id_gestacion for a in dao.obtener_activas()])
+        self.assertIn(BASE + 9, [p['idica_vaca'] for p in DashboardDAO().partos_proximos(30)])
+        for estado in ("Vendido", "Muerto"):
+            with self.subTest(estado=estado):
+                with closing(conectar()) as con, con.cursor() as cur:
+                    cur.execute("UPDATE registro SET estado_animal=%s WHERE idregistro=%s", (estado, vaca))
+                self.assertNotIn(gid, [a.id_gestacion for a in dao.obtener_activas()])
+                self.assertNotIn(BASE + 9, [p['idica_vaca'] for p in DashboardDAO().partos_proximos(30)])
+                self.assertEqual(ReporteDAO().resumen(hoy, hoy)['gestantes'], antes - 1)
 
     def test_sin_dosis_no_se_guarda_nada(self):
         vaca, lotes, dao = crear_vaca(2), LoteSemenDAO(), GestacionDAO()

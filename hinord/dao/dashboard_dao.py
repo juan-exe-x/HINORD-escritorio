@@ -1,6 +1,8 @@
 """Datos del dashboard general: todo se consulta aquí y la pantalla y el Excel solo lo dibujan."""
 from datetime import date
 from decimal import Decimal
+from ..reglas import ESTADOS_FUERA_DEL_HATO
+from .gestacion_dao import EN_EL_HATO
 from .prevencion_dao import PrevencionDAO
 from .reporte_dao import ReporteDAO, rango_valido
 
@@ -19,7 +21,10 @@ class DashboardDAO(ReporteDAO):
         return self.consultar('SELECT estado_reproductivo AS etiqueta,COUNT(*) AS n FROM v_estado_reproductivo_actual GROUP BY estado_reproductivo ORDER BY n DESC')
 
     def partos_proximos(self, dias=30):
-        return self.consultar('SELECT nombre_vaca,idica_vaca,fecha_parto_estimada,dias_para_parto,alerta FROM v_gestaciones_activas WHERE dias_para_parto<=%s ORDER BY dias_para_parto', (int(dias),))
+        """Partos esperados en los próximos `dias` (o ya vencidos) de vacas que siguen en la finca."""
+        return self.consultar('SELECT v.nombre_vaca,v.idica_vaca,v.fecha_parto_estimada,v.dias_para_parto,v.alerta FROM v_gestaciones_activas v '
+                              f'JOIN registro r ON r.idregistro=v.id_vaca WHERE v.dias_para_parto<=%s AND {EN_EL_HATO} ORDER BY v.dias_para_parto',
+                              (int(dias), *ESTADOS_FUERA_DEL_HATO))
 
     def inventario_critico(self):
         return self.consultar("SELECT i.nombre AS producto,c.nombre AS categoria,i.unidad_medida,i.stock_actual,i.stock_minimo,"

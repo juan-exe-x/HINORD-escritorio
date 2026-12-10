@@ -41,6 +41,8 @@ DIAS_GESTACION = 283          # GestacionDAO.java: fecha de parto = fecha de ser
 TIPOS_FECUNDACION = ("Monta Natural", "Inseminacion Artificial", "Transferencia de Embriones")
 TIPOS_PARTO = ("eutocico", "distocico_asistido", "cesarea")
 ESTADOS_GESTACION_ACTIVA = ("pendiente_confirmacion", "gestante_confirmada", "confirmada", "en_curso")
+# Animales que ya no están en la finca: sus gestaciones abiertas no cuentan como activas ni generan alertas de parto.
+ESTADOS_FUERA_DEL_HATO = ("Vendido", "Muerto")
 
 
 class ReglaNegocioError(Exception):
