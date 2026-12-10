@@ -10,7 +10,7 @@ Migración por capas del sistema Java (conexión, modelos, reglas, DAO) y, encim
     mariadb --default-character-set=utf8mb4 ganadb < database/insumos.sql
     mariadb --default-character-set=utf8mb4 ganadb < database/leche.sql
     mariadb --default-character-set=utf8mb4 ganadb < database/venta_animal.sql    # antes de usar Ventas y Reportes
-    mariadb --default-character-set=utf8mb4 ganadb < database/sanidad.sql         # índices; si dice «Duplicate key name» ya estaban
+    mariadb --default-character-set=utf8mb4 ganadb < database/sanidad.sql         # índices de apoyo (se puede repetir)
     python -m unittest -v                 # pruebas (lógica y pantallas, sin abrir ventanas)
     python app.py                         # aplicación de escritorio
     python consola.py                     # menú de consola (alternativa para probar la lógica)

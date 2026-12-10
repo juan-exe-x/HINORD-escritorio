@@ -1,4 +1,5 @@
 """Archivos de instalación y del script de pruebas: que una instalación desde cero tenga todo lo necesario."""
+import re
 import shutil
 import subprocess
 import unittest
@@ -9,6 +10,25 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 def lineas(nombre):
     return [l.split('#')[0].strip() for l in (RAIZ / nombre).read_text(encoding='utf-8').splitlines() if l.split('#')[0].strip()]
+
+
+def sentencias_sql(ruta):
+    """Sentencias de un script .sql sin comentarios de línea, en una sola línea cada una."""
+    texto = '\n'.join(l.split('--')[0] for l in ruta.read_text(encoding='utf-8').splitlines())
+    return [' '.join(s.split()) for s in texto.split(';') if s.strip()]
+
+
+class ScriptsSql(unittest.TestCase):
+    """Los scripts de database/ se aplican sobre una base que quizá ya los tiene: repetirlos no debe fallar ni duplicar."""
+    REPETIBLE = re.compile(r'^(CREATE (TABLE|INDEX) IF NOT EXISTS|CREATE OR REPLACE |INSERT IGNORE )', re.IGNORECASE)
+
+    def test_cada_sentencia_se_puede_ejecutar_dos_veces(self):
+        scripts = sorted((RAIZ / 'database').glob('*.sql'))
+        self.assertTrue(scripts)
+        for ruta in scripts:
+            for s in sentencias_sql(ruta):
+                with self.subTest(script=ruta.name, sentencia=s[:70]):
+                    self.assertRegex(s, self.REPETIBLE)
 
 
 class Dependencias(unittest.TestCase):
