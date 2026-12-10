@@ -4,6 +4,7 @@ Las contraseñas se guardan con hash (hinord/seguridad.py). Si en la tabla `usua
 (del sistema Java), se convierte a hash en el primer inicio de sesión o al sincronizar con la web.
 Ojo: una vez convertida, el programa Java antiguo ya no podrá iniciar sesión con ella.
 """
+import configparser
 import logging
 from contextlib import closing
 from typing import Optional
@@ -11,7 +12,7 @@ from typing import Optional
 import pymysql
 
 from .. import seguridad
-from ..conexion import conectar
+from ..conexion import ErrorConexion, conectar, explicar_error
 
 log = logging.getLogger(__name__)
 
@@ -31,11 +32,23 @@ def migrar_a_hash(con) -> int:
 
 class UsuarioDAO:
     def autenticar(self, usuario: str, password: str) -> Optional[str]:
-        """Devuelve el nombre de usuario si las credenciales son correctas; si no, None."""
+        """Devuelve el nombre de usuario si las credenciales son correctas; si no, None.
+
+        Si la base de datos no responde lanza ErrorConexion (antes devolvía None y la pantalla decía
+        «Usuario o contraseña incorrectos», lo que hacía buscar el problema donde no estaba).
+        """
         if not usuario or not password:
             return None
         try:
-            with closing(conectar()) as con, con.cursor() as cur:
+            con = conectar()
+        except (configparser.Error, ValueError) as e:   # config.ini mal escrito: no se registra su contenido
+            log.error("config.ini no válido: %s", type(e).__name__)
+            raise ErrorConexion(explicar_error(e)) from e
+        except pymysql.MySQLError as e:
+            log.error("Error al conectar para autenticar: %s", e)
+            raise ErrorConexion(explicar_error(e)) from e
+        try:
+            with closing(con), con.cursor() as cur:
                 cur.execute("SELECT idusuario, user, password FROM usuario WHERE user = %s", (usuario,))
                 fila = cur.fetchone()
                 if fila and seguridad.verificar(password, fila["password"]):
@@ -45,4 +58,5 @@ class UsuarioDAO:
                     return fila["user"]
         except pymysql.MySQLError as e:
             log.error("Error al autenticar: %s", e)
+            raise ErrorConexion(explicar_error(e)) from e
         return None

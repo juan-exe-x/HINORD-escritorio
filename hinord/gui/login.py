@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (QDialog, QFormLayout, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QVBoxLayout)
 
+from ..conexion import ErrorConexion
 from ..dao.usuario_dao import UsuarioDAO
 from .tema import RECURSOS, fade_in, icono_hinord
 
@@ -44,6 +45,7 @@ class LoginDialog(QDialog):
         self.txt_usuario = QLineEdit(placeholderText="Usuario")
         self.txt_password = QLineEdit(placeholderText="Contraseña", echoMode=QLineEdit.EchoMode.Password)
         self.lbl_error = QLabel("", objectName="error", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.lbl_error.setWordWrap(True)   # el aviso de conexión ocupa varias líneas
         self.btn = QPushButton("Ingresar al sistema", objectName="ingresar")
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn.setDefault(True)
@@ -105,7 +107,11 @@ class LoginDialog(QDialog):
         self._anim_temblor = a
 
     def ingresar(self) -> None:
-        usuario = self.dao.autenticar(self.txt_usuario.text().strip(), self.txt_password.text())
+        try:
+            usuario = self.dao.autenticar(self.txt_usuario.text().strip(), self.txt_password.text())
+        except ErrorConexion as e:   # la base no respondió: la contraseña no se llegó a revisar, así que no se borra
+            self.lbl_error.setText(str(e))
+            return
         if usuario:
             self.usuario = usuario
             self.accept()
