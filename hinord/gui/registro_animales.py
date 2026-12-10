@@ -9,9 +9,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QFormLay
 from ..dao.registro_dao import RegistroDAO
 from ..reglas import calcular_edad_y_clasificacion
 from . import mensajes
+from .reproduccion import elegir
 from .tema import estilizar_tabla, pintar_estado
 
 COLUMNAS = ["IDICA", "Nombre", "Sexo", "Raza", "Clasificación", "Edad", "Peso (kg)", "Estado"]
+ESTADOS = ["Activo", "Vendido", "Enfermo", "Muerto", "Inactivo"]
 SIN_FECHA = QDate(1990, 1, 1)          # la fecha mínima se muestra vacía: significa «sin fecha»
 
 
@@ -60,7 +62,7 @@ class RegistroAnimales(QWidget):
         self.txt_peso = QLineEdit(placeholderText="En kilogramos, ej. 480.5")
         self.txt_peso.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,4}([.,]\d{0,2})?")))
         self.cbo_estado = QComboBox()
-        self.cbo_estado.addItems(["Activo", "Vendido", "Enfermo", "Muerto"])
+        self.cbo_estado.addItems(ESTADOS)
         self.dt_fecnac.dateChanged.connect(self._recalcular)
         self.cbo_sexo.currentIndexChanged.connect(self._recalcular)
 
@@ -251,8 +253,9 @@ class RegistroAnimales(QWidget):
         self.txt_nombre.setText(r.nombre)
         self.txt_idica.setText(str(r.idica))
         self.txt_raza.setText(r.raza)
-        self.cbo_sexo.setCurrentText(r.sexo.upper())
-        self.cbo_estado.setCurrentText(r.estado_animal)
+        # Un sexo desconocido deja «Seleccione» (hay que elegirlo); un estado que no está en la lista se conserva.
+        self.cbo_sexo.setCurrentIndex(max(0, self.cbo_sexo.findText(r.sexo.strip().upper())))
+        elegir(self.cbo_estado, r.estado_animal)
         self.txt_peso.setText(f"{r.peso:g}")
         self.dt_fecnac.setDate(QDate(r.fecnac.year, r.fecnac.month, r.fecnac.day) if r.fecnac else SIN_FECHA)
         self._recalcular()

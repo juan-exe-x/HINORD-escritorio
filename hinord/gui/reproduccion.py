@@ -24,6 +24,23 @@ def combo(opciones):
     return c
 
 
+def elegir(control, texto):
+    """Selecciona `texto` en un combo de opciones fijas y devuelve lo que quedó elegido.
+
+    Si no está tal cual, usa la opción que coincide sin distinguir mayúsculas; si tampoco existe, la agrega. Antes, un
+    valor guardado que no estaba en la lista dejaba seleccionada la opción anterior, y al guardar se cambiaba sin aviso.
+    """
+    texto = '' if texto is None else str(texto)
+    i = control.findText(texto, Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchCaseSensitive)
+    if i < 0:
+        i = control.findText(texto, Qt.MatchFlag.MatchFixedString)
+    if i < 0:
+        control.addItem(texto)
+        i = control.count() - 1
+    control.setCurrentIndex(i)
+    return control.currentText()
+
+
 def fecha():
     d = QDateEdit(QDate.currentDate())
     d.setCalendarPopup(True)
