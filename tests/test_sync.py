@@ -17,7 +17,22 @@ TOKEN = "token-de-prueba-0123456789"
 CLAVE_DB = os.environ.get("HINORD_TEST_DB_PASSWORD", "")   # clave del usuario hinord_user en tu MariaDB de pruebas
 PUERTO = 8765
 RAIZ_WEB = os.environ.get("HINORD_WEB_DIR", "/home/claude/proy/web")
-NUBE = os.environ.get("HINORD_SYNC_NUBE", "ganadb_synccloud_test")
+
+
+def _nube():
+    return os.environ.get("HINORD_SYNC_NUBE", "ganadb_synccloud_test")
+
+
+NUBE = _nube()
+
+
+def _se_puede_probar():
+    """Solo con php, HINORD_SYNC_TEST=1 y dos bases de prueba distintas: setUpClass instala triggers en la base local y
+    BORRA todas las tablas de la «nube». Antes solo se revisaba la local: con HINORD_SYNC_NUBE=ganadb se vaciaba la
+    base real, y con la misma base para las dos, la de pruebas."""
+    local, nube = os.environ.get("HINORD_DB_NAME", ""), _nube()
+    return bool(shutil.which("php") and os.environ.get("HINORD_SYNC_TEST") and os.environ.get("HINORD_TEST_DB")
+                and local.endswith("_test") and nube.endswith("_test") and nube != local)
 
 
 def _servidor():
@@ -43,8 +58,17 @@ class MismoServidor(unittest.TestCase):
         self.assertEqual((conexion.call_args.kwargs["host"], conexion.call_args.kwargs["port"]), ("10.0.0.9", 3399))
 
 
-@unittest.skipUnless(shutil.which("php") and os.environ.get("HINORD_SYNC_TEST") and os.environ.get("HINORD_TEST_DB") and
-                     os.environ.get("HINORD_DB_NAME", "").endswith("_test"), "requiere php, HINORD_SYNC_TEST=1 y una base *_test dedicada (instala triggers en ella)")
+class SoloBasesDePrueba(unittest.TestCase):
+    def test_no_corre_si_la_nube_no_es_otra_base_de_prueba(self):
+        listo = {"HINORD_SYNC_TEST": "1", "HINORD_TEST_DB": "1", "HINORD_DB_NAME": "ganadb_test"}
+        with patch("shutil.which", return_value="/usr/bin/php"):
+            for nube, se_puede in (("ganadb_synccloud_test", True), ("ganadb", False), ("ganadb_test", False)):
+                with self.subTest(nube=nube), patch.dict(os.environ, dict(listo, HINORD_SYNC_NUBE=nube)):
+                    self.assertEqual(_se_puede_probar(), se_puede)
+
+
+@unittest.skipUnless(_se_puede_probar(), "requiere php, HINORD_SYNC_TEST=1 y dos bases *_test distintas: la local (le instala "
+                                         "triggers) y la «nube» de HINORD_SYNC_NUBE, que se vacía")
 class TestSync(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
