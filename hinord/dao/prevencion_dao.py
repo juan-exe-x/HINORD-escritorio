@@ -8,6 +8,7 @@ from ..reglas import estado_vacunacion
 from .insumo_dao import ErrorInsumo, InsumoDAO, errores, fecha_valida, numero, texto
 
 PREFIJO_LOTE = 'SAN-'
+DOSIS_MAXIMA = Decimal('999999.99')      # prevenciones.dosis es DECIMAL(8,2): no cabe una dosis mayor
 
 
 class ErrorSanidad(ErrorInsumo):
@@ -20,6 +21,8 @@ def _validar(d):
     via = texto(d.get('via'), 40, True)
     vet = texto(d.get('veterinario'), 80, True)
     dosis = numero(d.get('dosis'), True)
+    if dosis > DOSIS_MAXIMA:
+        raise ErrorSanidad(f'La dosis no puede ser mayor que {DOSIS_MAXIMA}.')
     aplicacion = fecha_valida(d.get('fecha_aplicacion'))
     proxima = d.get('fecha_proxima')
     if proxima is not None:

@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QLineEdit, QSpinBox
 from . import mensajes
 from .reproduccion import Pantalla, combo, elegir, fecha, rellenar
-from ..dao.prevencion_dao import PrevencionDAO
+from ..dao.prevencion_dao import DOSIS_MAXIMA, PrevencionDAO
 from ..dao.registro_dao import RegistroDAO
 from ..reglas import INTERVALOS_VACUNA, NOTAS_VACUNA, VIAS_ADMINISTRACION, proxima_aplicacion
 
@@ -34,7 +34,7 @@ class Sanidad(Pantalla):
         self.nota.setWordWrap(True)
         self.vacuna = QLineEdit(); self.vacuna.setMaxLength(80)
         self.via = combo(VIAS_ADMINISTRACION)
-        self.dosis = QDoubleSpinBox(); self.dosis.setDecimals(2); self.dosis.setRange(0, 9999999999.99); self.dosis.setSingleStep(0.5)
+        self.dosis = QDoubleSpinBox(); self.dosis.setDecimals(2); self.dosis.setRange(0, float(DOSIS_MAXIMA)); self.dosis.setSingleStep(0.5)
         self.aplicacion = fecha()
         self.dias = QSpinBox(); self.dias.setRange(0, 3650); self.dias.setSuffix(' días')
         self.proxima = QLabel('')

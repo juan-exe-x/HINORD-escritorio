@@ -2,6 +2,7 @@
 import os
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QDate  # noqa: E402
@@ -13,6 +14,7 @@ from hinord.dao.usuario_dao import UsuarioDAO  # noqa: E402
 from hinord.gui import mensajes  # noqa: E402
 from hinord.gui.login import LoginDialog  # noqa: E402
 from hinord.gui.registro_animales import SIN_FECHA, RegistroAnimales  # noqa: E402
+from hinord.modelos.registro import Registro  # noqa: E402
 
 IDICA = 999000777
 app = QApplication.instance() or QApplication([])
@@ -88,7 +90,23 @@ class PruebasGui(unittest.TestCase):
         self.w.guardar()
         self._llenar("Otro")
         self.w.guardar()
-        self.assertEqual(self.avisos[-1], ("error", "Revisa que el IDICA no esté repetido."))
+        self.assertEqual(self.avisos[-1], ("error", f"El IDICA {IDICA} ya pertenece a Gui Prueba. Cada animal debe tener un IDICA distinto."))
+        self.assertEqual([r.nombre for r in self.dao.buscar_idica(IDICA)], ["Gui Prueba"])
+
+    def test_actualizar_con_el_idica_de_otro_animal_lo_nombra(self):
+        otro = next(r for r in self.dao.listar() if r.idica != IDICA)
+        self._llenar()
+        self.w.guardar()
+        self.w.txt_buscar.setText(str(IDICA))
+        self.w.buscar()
+        self.w.tabla.selectRow(0)
+        self.w.actualizar()                                                   # sin cambios: MariaDB no cambia ninguna fila
+        self.assertEqual(self.avisos[-1][0], "error")
+        self.assertIn("No se guardó ningún cambio", self.avisos[-1][1])
+        self.w.txt_idica.setText(str(otro.idica))
+        self.w.actualizar()
+        self.assertEqual(self.avisos[-1], ("error", f"El IDICA {otro.idica} ya pertenece a {otro.nombre}. Cada animal debe tener un IDICA distinto."))
+        self.assertEqual(len(self.dao.buscar_idica(IDICA)), 1)                 # el animal conserva su IDICA
 
     def test_idica_solo_acepta_numeros(self):
         QTest.keyClicks(self.w.txt_idica, "12ab3")                           # tecleando letra por letra
@@ -98,6 +116,74 @@ class PruebasGui(unittest.TestCase):
         self._llenar()
         self.w.dt_fecnac.setDate(SIN_FECHA)
         self.assertEqual((self.w.txt_edad.text(), self.w.txt_clasificacion.text()), ("", ""))
+
+
+class FalsoRegistroDAO:
+    """RegistroDAO sin base de datos en el que guardar y actualizar fallan (como cuando MariaDB rechaza el cambio)."""
+
+    def __init__(self, animales):
+        self.animales = list(animales)
+
+    def listar(self, texto=""):
+        return list(self.animales)
+
+    def buscar_idica(self, idica):
+        return [a for a in self.animales if a.idica == idica]
+
+    def guardar(self, **datos):
+        return -1
+
+    def actualizar(self, idregistro, **datos):
+        return False
+
+
+class AvisosSinBase(unittest.TestCase):
+    """Cuando no se puede guardar, el aviso dice el motivo real (antes siempre culpaba al IDICA)."""
+
+    def setUp(self):
+        self.avisos = []
+        for tipo in ("info", "error"):
+            p = patch(f"hinord.gui.mensajes.{tipo}", side_effect=lambda padre, titulo, texto, tipo=tipo: self.avisos.append((tipo, texto)))
+            p.start()
+            self.addCleanup(p.stop)
+        hato = [Registro(idregistro=1, nombre="Luna", idica=100000001, fecnac=date(2019, 3, 10), raza="Holstein", sexo="HEMBRA",
+                         edad=7, peso=520.0, clasificacion="Vaca", estado_animal="Activo"),
+                Registro(idregistro=3, nombre="Mora", idica=100000003, fecnac=date(2020, 1, 5), raza="Normando", sexo="HEMBRA",
+                         edad=6, peso=480.0, clasificacion="Vaca", estado_animal="Activo")]
+        self.w = RegistroAnimales(FalsoRegistroDAO(hato))
+        self.addCleanup(self.w.deleteLater)
+
+    def _llenar(self, idica):
+        self.w.txt_nombre.setText("Nueva")
+        self.w.txt_idica.setText(str(idica))
+        self.w.txt_raza.setText("Holstein")
+        self.w.cbo_sexo.setCurrentText("HEMBRA")
+        self.w.dt_fecnac.setDate(QDate(2021, 6, 1))
+        self.w.txt_peso.setText("400")
+
+    def test_nombre_y_raza_no_pasan_de_lo_que_cabe_en_la_base(self):
+        for campo in (self.w.txt_nombre, self.w.txt_raza):
+            QTest.keyClicks(campo, "x" * 70)
+            self.assertEqual(len(campo.text()), 60)
+
+    def test_guardar_con_un_idica_ajeno_nombra_al_animal_que_lo_tiene(self):
+        self._llenar(100000001)
+        self.w.guardar()
+        self.assertEqual(self.avisos, [("error", "El IDICA 100000001 ya pertenece a Luna. Cada animal debe tener un IDICA distinto.")])
+
+    def test_si_falla_por_otro_motivo_no_culpa_al_idica(self):
+        self._llenar(555)
+        self.w.guardar()
+        self.assertEqual(self.avisos, [("error", "No se pudo guardar el animal. Revisa la conexión con la base de datos e inténtalo de nuevo.")])
+
+    def test_actualizar_distingue_su_propio_idica_del_de_otro_animal(self):
+        self.w.tabla.selectRow(0)                                             # Luna, con su propio IDICA
+        self.w.actualizar()
+        self.assertEqual(self.avisos[-1], ("error", "No se guardó ningún cambio: los datos son iguales a los que ya estaban "
+                                                    "o la base de datos no respondió."))
+        self.w.txt_idica.setText("100000003")
+        self.w.actualizar()
+        self.assertEqual(self.avisos[-1], ("error", "El IDICA 100000003 ya pertenece a Mora. Cada animal debe tener un IDICA distinto."))
 
 
 @unittest.skipUnless(os.environ.get("HINORD_TEST_DB") == "1" and os.environ.get("HINORD_DB_NAME", "").endswith("_test"), "Solo base aislada *_test con HINORD_TEST_DB=1")

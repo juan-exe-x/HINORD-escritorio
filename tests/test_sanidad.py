@@ -43,6 +43,18 @@ class ReglasSanidad(unittest.TestCase):
         self.assertEqual(estado_vacunacion(hoy + timedelta(days=16), hoy), 'Al día')
         self.assertEqual(estado_vacunacion(None, hoy), 'Sin programar')
 
+    def test_dosis_que_no_cabe_en_la_base_se_rechaza_con_un_aviso_claro(self):
+        # prevenciones.dosis es DECIMAL(8,2): antes una dosis mayor llegaba a MariaDB y volvía como un error genérico.
+        dao = PrevencionDAO()
+        datos = dict(id_animal=1, enfermedad='Rabia', vacuna='Rabivac', via='Intramuscular', veterinario='Dra. Ruiz',
+                     fecha_aplicacion=date.today())
+        with patch('hinord.dao.prevencion_dao.transaccion', side_effect=RuntimeError('llegó a la base')):
+            for guardar in (dao.registrar, lambda d: dao.actualizar(5, d)):
+                with self.assertRaisesRegex(ErrorSanidad, r'no puede ser mayor que 999999\.99'):
+                    guardar(dict(datos, dosis='1000000'))
+            with self.assertRaisesRegex(RuntimeError, 'llegó a la base'):           # la dosis máxima sí se acepta
+                dao.registrar(dict(datos, dosis='999999.99'))
+
 
 @unittest.skipUnless(os.environ.get('HINORD_TEST_DB') == '1' and os.environ.get('HINORD_DB_NAME', '').endswith('_test'), 'Solo base aislada *_test con HINORD_TEST_DB=1')
 class IntegracionSanidad(unittest.TestCase):
@@ -187,6 +199,11 @@ class PantallaSanidad(unittest.TestCase):
         d = self.dao.registrar.call_args.args[0]
         self.assertEqual((d['id_animal'], d['id_insumo'], d['dosis'], d['enfermedad']), (3, 7, Decimal('2.5'), 'Fiebre Aftosa'))
         self.assertIn('descontó', self.info.call_args.args[2])
+
+    def test_la_dosis_no_pasa_de_lo_que_cabe_en_la_base(self):
+        w = Sanidad()
+        w.dosis.setValue(5000000)
+        self.assertEqual(w.dosis.value(), 999999.99)
 
     def test_error_del_dao_se_muestra(self):
         w = Sanidad()

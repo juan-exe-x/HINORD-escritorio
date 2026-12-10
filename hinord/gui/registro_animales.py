@@ -15,6 +15,7 @@ from .tema import estilizar_tabla, pintar_estado
 COLUMNAS = ["IDICA", "Nombre", "Sexo", "Raza", "Clasificación", "Edad", "Peso (kg)", "Estado"]
 ESTADOS = ["Activo", "Vendido", "Enfermo", "Muerto", "Inactivo"]
 SIN_FECHA = QDate(1990, 1, 1)          # la fecha mínima se muestra vacía: significa «sin fecha»
+LARGO_TEXTO = 60                       # nombre y raza son VARCHAR(60) en la tabla registro
 
 
 class RegistroAnimales(QWidget):
@@ -46,7 +47,7 @@ class RegistroAnimales(QWidget):
         for w in (self.txt_buscar, btn_buscar, btn_todos):
             fila_busqueda.addWidget(w)
 
-        self.txt_nombre = QLineEdit()
+        self.txt_nombre = QLineEdit(maxLength=LARGO_TEXTO)
         self.txt_idica = QLineEdit(placeholderText="Solo números")
         self.txt_idica.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,15}")))
         self.dt_fecnac = QDateEdit(calendarPopup=True)
@@ -54,7 +55,7 @@ class RegistroAnimales(QWidget):
         self.dt_fecnac.setMinimumDate(SIN_FECHA)
         self.dt_fecnac.setMaximumDate(QDate.currentDate())
         self.dt_fecnac.setSpecialValueText("Seleccione la fecha")
-        self.txt_raza = QLineEdit()
+        self.txt_raza = QLineEdit(maxLength=LARGO_TEXTO)
         self.cbo_sexo = QComboBox()
         self.cbo_sexo.addItems(["Seleccione", "MACHO", "HEMBRA"])
         self.txt_edad = QLineEdit(readOnly=True)
@@ -166,6 +167,13 @@ class RegistroAnimales(QWidget):
         return dict(nombre=nombre, idica=int(idica), fecnac=fecha, raza=raza, sexo=sexo, edad=self._anios,
                     peso=self._peso(), clasificacion=self.txt_clasificacion.text(), estado_animal=self.cbo_estado.currentText())
 
+    def _idica_ocupado(self, idica: int, propio: int | None = None) -> str | None:
+        """Si el guardado falló porque otro animal ya tiene ese IDICA, devuelve el aviso que lo nombra; si no, None."""
+        for r in self.dao.buscar_idica(idica):
+            if r.idregistro != propio:
+                return f"El IDICA {idica} ya pertenece a {r.nombre}. Cada animal debe tener un IDICA distinto."
+        return None
+
     def guardar(self) -> None:
         datos = self._leer_formulario()
         if datos is None:
@@ -176,7 +184,8 @@ class RegistroAnimales(QWidget):
             self.buscar()
             self.animales_cambiados.emit()
         else:
-            mensajes.error(self, "No se pudo guardar", "Revisa que el IDICA no esté repetido.")
+            mensajes.error(self, "No se pudo guardar", self._idica_ocupado(datos["idica"])
+                           or "No se pudo guardar el animal. Revisa la conexión con la base de datos e inténtalo de nuevo.")
 
     def actualizar(self) -> None:
         if self._id_actual is None:
@@ -191,7 +200,8 @@ class RegistroAnimales(QWidget):
             self.buscar()
             self.animales_cambiados.emit()
         else:
-            mensajes.error(self, "No se pudo actualizar", "No hubo cambios o el IDICA ya pertenece a otro animal.")
+            mensajes.error(self, "No se pudo actualizar", self._idica_ocupado(datos["idica"], self._id_actual)
+                           or "No se guardó ningún cambio: los datos son iguales a los que ya estaban o la base de datos no respondió.")
 
     def eliminar(self) -> None:
         if self._id_actual is None:
