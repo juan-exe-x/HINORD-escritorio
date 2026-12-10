@@ -7,10 +7,18 @@ from typing import List, Optional
 
 import pymysql
 
-from ..conexion import conectar
+from ..conexion import conectar, transaccion
 from ..modelos.registro import Registro
 
 log = logging.getLogger(__name__)
+
+# Dónde queda historial de un animal (tabla, columna) y cómo se le llama en la pantalla. Además se revisan todas las
+# llaves foráneas que apunten a registro, por si la base tiene otras.
+_HISTORIAL = [("prevenciones", "idregistro", "vacunaciones"), ("produccion_leche", "idregistro", "ordeños"),
+              ("uso_insumo", "id_animal", "consumos de insumos"), ("gestacion", "id_vaca", "servicios reproductivos"),
+              ("gestacion", "id_toro", "servicios reproductivos"), ("gestacion", "id_donante", "servicios reproductivos"),
+              ("cria", "id_madre", "partos"), ("cria", "id_animal_nuevo", "registro de nacimiento"),
+              ("venta_animal", "id_animal", "ventas")]
 
 
 class RegistroDAO:
@@ -72,12 +80,43 @@ class RegistroDAO:
             return []
 
     def eliminar(self, idregistro: int) -> str:
-        """Devuelve el mensaje del procedimiento ('Animal eliminado correctamente' o 'ERROR: ...')."""
+        """Devuelve el mensaje del procedimiento ('Animal eliminado correctamente' o 'ERROR: ...').
+
+        No elimina un animal que tenga historial: en la base, sus vacunaciones y ordeños se borran en cascada junto con
+        él (y la sincronización no se entera de esos borrados). En ese caso se pide cambiar su estado.
+        """
         try:
-            with closing(conectar()) as con, con.cursor() as cur:
+            with transaccion() as cur:
+                cur.execute("SELECT idregistro FROM registro WHERE idregistro = %s FOR UPDATE", (idregistro,))
+                if not cur.fetchone():
+                    return "ERROR: Animal no encontrado"
+                historial = self._historial(cur, idregistro)
+                if historial:
+                    return (f"ERROR: El animal tiene historial ({', '.join(historial)}) y eliminarlo lo borraría. "
+                            "Cambie su estado a «Inactivo» o «Muerto» en lugar de eliminarlo.")
                 cur.callproc("eliminar_animal", (idregistro, ""))
                 cur.execute("SELECT @_eliminar_animal_1 AS mensaje")   # el parámetro OUT
                 return cur.fetchone()["mensaje"]
         except pymysql.MySQLError as e:
             log.error("Error al eliminar: %s", e)
             return f"ERROR: {e}"
+
+    @staticmethod
+    def _historial(cur, idregistro: int) -> List[str]:
+        """Nombres de lo que el animal tiene registrado en otras tablas (vacío si no tiene nada)."""
+        cur.execute("SELECT DISTINCT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.KEY_COLUMN_USAGE "
+                    "WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'registro' AND TABLE_NAME <> 'registro'")
+        nombres = {(t, c): n for t, c, n in _HISTORIAL}
+        pares = list(dict.fromkeys([(t, c) for t, c, _ in _HISTORIAL] + [(f["t"], f["c"]) for f in cur.fetchall()]))
+        cur.execute("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()")
+        existentes = {(f["t"], f["c"]) for f in cur.fetchall()}
+        encontrado = []
+        for t, c in pares:
+            if (t, c) not in existentes:
+                continue
+            cur.execute(f"SELECT 1 FROM `{t.replace('`', '``')}` WHERE `{c.replace('`', '``')}` = %s LIMIT 1", (idregistro,))
+            if cur.fetchone():
+                nombre = nombres.get((t, c), t)
+                if nombre not in encontrado:
+                    encontrado.append(nombre)
+        return encontrado

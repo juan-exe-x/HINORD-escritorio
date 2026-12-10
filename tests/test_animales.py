@@ -3,10 +3,12 @@ import os
 import unittest
 from datetime import date
 
+from hinord.conexion import transaccion
 from hinord.dao.animal_dao import AnimalDAO
 from hinord.dao.registro_dao import RegistroDAO
 
 IDICA_PRUEBA = 999000001
+IDICA_HISTORIAL = 999000002
 
 
 @unittest.skipUnless(os.environ.get("HINORD_TEST_DB") == "1" and os.environ.get("HINORD_DB_NAME", "").endswith("_test"), "Solo base aislada *_test con HINORD_TEST_DB=1")
@@ -59,6 +61,41 @@ class PruebasRegistroDAO(unittest.TestCase):
             self.assertEqual(self.dao.guardar("B", IDICA_PRUEBA, None, "X", "MACHO", 1, 100, "Toro", "Activo"), -1)
         finally:
             self.dao.eliminar(primero)
+
+
+@unittest.skipUnless(os.environ.get("HINORD_TEST_DB") == "1" and os.environ.get("HINORD_DB_NAME", "").endswith("_test"), "Solo base aislada *_test con HINORD_TEST_DB=1")
+class PruebasEliminarConHistorial(unittest.TestCase):
+    """En la base, vacunas y ordeños se borran en cascada con el animal: eliminarlo no debe llevarse su historial."""
+
+    def purgar(self):
+        with transaccion() as cur:
+            cur.execute("SELECT idregistro FROM registro WHERE IDICA = %s", (IDICA_HISTORIAL,))
+            for f in cur.fetchall():
+                cur.execute("DELETE FROM produccion_leche WHERE idregistro = %s", (f["idregistro"],))
+                cur.execute("DELETE FROM registro WHERE idregistro = %s", (f["idregistro"],))
+
+    def setUp(self):
+        self.dao = RegistroDAO()
+        self.purgar()
+        self.addCleanup(self.purgar)
+        self.id = self.dao.guardar("Con historial", IDICA_HISTORIAL, date(2020, 1, 1), "Holstein", "HEMBRA", 6, 450.0, "Vaca", "Activo")
+        self.assertGreater(self.id, 0)
+
+    def test_no_elimina_animal_con_ordenos(self):
+        with transaccion() as cur:
+            cur.execute("INSERT INTO produccion_leche(idregistro, fecha, litros, turno, observaciones) VALUES(%s, %s, %s, %s, %s)",
+                        (self.id, date(2001, 1, 1), 5, "mañana", "QA historial"))
+        mensaje = self.dao.eliminar(self.id)
+        self.assertTrue(mensaje.startswith("ERROR"), mensaje)
+        self.assertIn("ordeños", mensaje)
+        self.assertEqual(len(self.dao.buscar_idica(IDICA_HISTORIAL)), 1)                       # el animal sigue
+        with transaccion() as cur:
+            cur.execute("SELECT COUNT(*) AS n FROM produccion_leche WHERE idregistro = %s", (self.id,))
+            self.assertEqual(cur.fetchone()["n"], 1)                                             # y su ordeño también
+
+    def test_sin_historial_si_se_elimina(self):
+        self.assertEqual(self.dao.eliminar(self.id), "Animal eliminado correctamente")
+        self.assertEqual(self.dao.buscar_idica(IDICA_HISTORIAL), [])
 
 
 if __name__ == "__main__":
