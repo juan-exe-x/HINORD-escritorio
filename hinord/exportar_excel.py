@@ -43,6 +43,8 @@ def tabla(ws, fila, col, cabeceras, filas, formatos, total=None):
     for i, datos in enumerate(filas, start=1):
         for j, v in enumerate(datos):
             c = ws.cell(fila + i, col + j, num(v))
+            if isinstance(v, str) and v.startswith('='):
+                c.data_type = 's'   # texto escrito por un usuario (comprador, producto…): nunca se guarda como fórmula
             c.border = BORDE
             if i % 2 == 0:
                 c.fill = PatternFill('solid', fgColor=GRIS)

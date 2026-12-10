@@ -83,6 +83,19 @@ class ExcelDashboard(unittest.TestCase):
                 graficos = [n for n in z.namelist() if n.startswith('xl/charts/chart')]
         self.assertGreaterEqual(len(graficos), 8)
 
+    def test_texto_de_usuario_no_se_guarda_como_formula(self):
+        p = panel_falso()
+        p['ventas'][0]['tercero'] = '=1+1'
+        p['gastos_producto'][0]['producto'] = '=HYPERLINK("http://x.invalid","clic")'
+        with tempfile.TemporaryDirectory() as t:
+            ruta = generar_excel(p, os.path.join(t, 'r.xlsx'))
+            wb = load_workbook(ruta)
+        celdas = [c for h in ('Ventas', 'Gastos') for fila in wb[h].iter_rows() for c in fila
+                  if c.value in ('=1+1', '=HYPERLINK("http://x.invalid","clic")')]
+        self.assertEqual(len(celdas), 2)
+        self.assertEqual({c.data_type for c in celdas}, {'s'})                       # texto, no fórmula
+        self.assertEqual(wb['Ventas']['E6'].data_type, 'f')                           # las fórmulas propias siguen
+
     def test_sin_datos_no_falla(self):
         p = panel_falso()
         for k in ['meses', 'leche_diaria', 'gastos_categoria', 'gastos_producto', 'top_vacas', 'hato_clasificacion', 'hato_estado', 'hato_raza', 'reproductivo', 'partos', 'vacunas', 'inventario_critico', 'ventas']:

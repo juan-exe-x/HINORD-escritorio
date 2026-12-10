@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import date
 from decimal import Decimal
 from ..conexion import conectar
+from ..seguridad import texto_para_hoja
 from .esquema import asegurar
 from .insumo_dao import ErrorInsumo, errores
 from .prevencion_dao import PrevencionDAO
@@ -95,10 +96,11 @@ class ReporteDAO:
 
 
 def exportar_csv(filas, columnas, ruta):
-    """Guarda las filas en CSV con ';' y UTF-8 con BOM para que Excel en español abra bien las tildes."""
+    """Guarda las filas en CSV con ';' y UTF-8 con BOM para que Excel en español abra bien las tildes.
+    Los textos que Excel tomaría como fórmula (empiezan por = + - @) se guardan como texto."""
     with open(ruta, 'w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f, delimiter=';')
         w.writerow(columnas)
         for fila in filas:
-            w.writerow(['' if fila.get(c) is None else str(fila.get(c)) for c in columnas])
+            w.writerow(['' if fila.get(c) is None else str(texto_para_hoja(fila.get(c))) for c in columnas])
     return len(filas)

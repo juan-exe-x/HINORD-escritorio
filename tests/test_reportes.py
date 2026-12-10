@@ -32,6 +32,16 @@ class Utilidades(unittest.TestCase):
             with open(ruta, encoding='utf-8-sig') as f:
                 self.assertEqual(f.read().splitlines(), ['a;b;c', 'Añejo;;1.50'])
 
+    def test_csv_no_deja_formulas_y_respeta_negativos(self):
+        """Un comprador llamado «=HYPERLINK(...)» no debe ejecutarse al abrir el CSV en Excel."""
+        fila = dict(tercero='=HYPERLINK("http://x.invalid","clic")', detalle='-tarde', otro='@SUM(1)', valor=Decimal('-150.00'), mes='2026-01')
+        with tempfile.TemporaryDirectory() as d:
+            ruta = os.path.join(d, 'r.csv')
+            exportar_csv([fila], list(fila), ruta)
+            with open(ruta, encoding='utf-8-sig', newline='') as f:
+                datos = list(csv.reader(f, delimiter=';'))[1]
+        self.assertEqual(datos, ["'=HYPERLINK(\"http://x.invalid\",\"clic\")", "'-tarde", "'@SUM(1)", '-150.00', '2026-01'])
+
     def test_pesos(self):
         self.assertEqual(pesos(Decimal('1234567.5')), '$ 1.234.567,50')
 

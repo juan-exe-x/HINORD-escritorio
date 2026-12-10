@@ -26,6 +26,20 @@ def hashear(password: str, vueltas: int = VUELTAS) -> str:
     return f"{PREFIJO}${vueltas}${sal}${_derivar(password, sal, vueltas)}"
 
 
+INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def texto_para_hoja(valor):
+    """Prepara un valor para un CSV que se abrirá en Excel.
+
+    Un texto que empieza por = + - @ se interpretaría como fórmula (inyección de fórmulas: por ejemplo, un comprador
+    llamado =HIPERVINCULO(...)). Se le antepone un apóstrofo para que Excel lo muestre como texto. Los números no se tocan.
+    """
+    if isinstance(valor, str) and valor.startswith(INICIO_FORMULA):
+        return "'" + valor
+    return valor
+
+
 def verificar(password: str, almacenado: str) -> bool:
     """True si la contraseña coincide. Acepta también contraseñas antiguas guardadas en texto plano."""
     almacenado = str(almacenado or "")
