@@ -1,6 +1,7 @@
 """Configuración: la sincronización con la web nunca se activa durante las pruebas ni con una base *_test."""
 import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+import configparser
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication, QWidget
 
-from hinord.config import config_sync, es_local, sync_activo
+from hinord.config import DEFECTO, cargar_config, config_sync, es_local, sync_activo
 
 app = QApplication.instance() or QApplication([])
 
@@ -67,6 +68,35 @@ class SincronizacionApagadaEnPruebas(unittest.TestCase):
             self.addCleanup(w.deleteLater)
             self.assertIsNone(w.hilo_sync)
             self.assertEqual(w.etiqueta_sync.text(), 'Sincronización desactivada')
+
+
+class ArchivoDeEjemplo(unittest.TestCase):
+    """config.example.ini es lo que se copia como config.ini: debe leerse sin errores y traer todo lo que el programa usa."""
+    RUTA = Path(__file__).resolve().parent.parent / 'config.example.ini'
+
+    def test_trae_cada_opcion_que_lee_el_programa(self):
+        lector = configparser.ConfigParser()
+        lector.read(self.RUTA, encoding='utf-8')
+        esperado = {'base_datos': set(DEFECTO), 'sincronizacion': {'activo', 'url', 'token', 'intervalo'}, 'web': {'url'}}
+        for seccion, claves in esperado.items():
+            with self.subTest(seccion=seccion):
+                self.assertEqual(set(lector[seccion]), claves)
+
+    def test_copiado_tal_cual_se_lee_y_no_sincroniza(self):
+        limpio = {k: v for k, v in os.environ.items() if not k.startswith('HINORD_')}
+        with patch.dict(os.environ, dict(limpio, HINORD_CONFIG=str(self.RUTA)), clear=True):
+            cfg = cargar_config()
+            self.assertEqual((cfg['host'], cfg['port'], cfg['database'], cfg['user']), ('127.0.0.1', '3306', 'ganadb', 'hinord_user'))
+            self.assertEqual((config_sync()['activo'], config_sync()['intervalo']), (False, 10))
+            self.assertFalse(sync_activo())
+
+    def test_explica_las_variables_de_entorno_y_el_signo_de_porcentaje(self):
+        texto = self.RUTA.read_text(encoding='utf-8')
+        variables = ['HINORD_CONFIG', 'HINORD_SYNC_URL', 'HINORD_SYNC_TOKEN', 'HINORD_SYNC_DESACTIVADA', 'HINORD_WEB_URL']
+        variables += [f'HINORD_DB_{v}' for v in ('HOST', 'PORT', 'NAME', 'USER', 'PASSWORD')]
+        for variable in variables:
+            self.assertIn(variable, texto)
+        self.assertIn('%%', texto)
 
 
 class IntervaloDeSincronizacion(unittest.TestCase):

@@ -18,6 +18,9 @@ class ErrorConexion(Exception):
 
 def explicar_error(e: Exception) -> str:
     """Mensaje en español para el usuario a partir de un error al conectar o consultar. Nunca incluye la contraseña."""
+    if isinstance(e, configparser.InterpolationError):    # un % suelto, casi siempre en la contraseña
+        return ("config.ini tiene un signo % suelto (por ejemplo, en la contraseña). En ese archivo un % se escribe "
+                "dos veces: %%.")
     if isinstance(e, configparser.Error):
         return "config.ini tiene un error de formato. Compárelo con config.example.ini."
     if isinstance(e, ValueError):

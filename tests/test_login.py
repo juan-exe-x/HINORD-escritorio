@@ -1,7 +1,9 @@
 """Inicio de sesión sin base de datos: si MariaDB no responde, la pantalla no debe decir «contraseña incorrecta»."""
 import configparser
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -38,6 +40,18 @@ class Autenticar(unittest.TestCase):
             with patch("hinord.dao.usuario_dao.conectar", side_effect=error), self.assertRaises(ErrorConexion) as ctx:
                 UsuarioDAO().autenticar("admin", "admin123")
             self.assertIn("config.ini", str(ctx.exception))
+
+    def test_un_porcentaje_en_la_clave_se_explica_sin_mostrarla(self):
+        # configparser trata % como especial: «ab%cd» no se puede leer y hay que escribir «ab%%cd».
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / "config.ini"
+            ruta.write_text("[base_datos]\nport = 1\npassword = sec%reta\n", encoding="utf-8")
+            with patch.dict(os.environ, {"HINORD_CONFIG": str(ruta)}), self.assertLogs("hinord.dao.usuario_dao") as registro:
+                with self.assertRaises(ErrorConexion) as ctx:
+                    UsuarioDAO().autenticar("admin", "admin123")
+        self.assertIn("%%", str(ctx.exception))
+        for texto in [str(ctx.exception), *registro.output]:
+            self.assertNotIn("reta", texto)                                   # ni un pedazo de la contraseña
 
     def test_campos_vacios_no_consultan(self):
         with patch("hinord.dao.usuario_dao.conectar", side_effect=AssertionError("no debía conectarse")):
