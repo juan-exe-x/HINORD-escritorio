@@ -202,5 +202,29 @@ class ModeloDeDatosEnLaBase(unittest.TestCase):
                     self.assertTrue(f"`{f['t']}.{f['c']}`" in texto, f"{f['regla']}: falta `{f['t']}.{f['c']}` en el documento")
 
 
+class Modulos(unittest.TestCase):
+    """docs/MODULOS.md debe nombrar cada archivo del programa y cada pantalla del menú lateral."""
+
+    def setUp(self):
+        self.texto = (RAIZ / 'docs' / 'MODULOS.md').read_text(encoding='utf-8')
+
+    def test_nombra_cada_archivo_del_programa_y_cada_script(self):
+        archivos = [p for p in (RAIZ / 'hinord').rglob('*.py') if p.name != '__init__.py' and '__pycache__' not in p.parts]
+        archivos += sorted(RAIZ.glob('*.py')) + [RAIZ / 'ejecutar_pruebas.sh']
+        self.assertGreater(len(archivos), 40)
+        for p in archivos:
+            with self.subTest(archivo=str(p.relative_to(RAIZ))):
+                self.assertTrue(f'{p.name}`' in self.texto, f'falta `{p.name}`')   # `animal_dao.py` o `modelos/animal.py`
+
+    def test_describe_cada_pantalla_del_menu_lateral(self):
+        codigo = (RAIZ / 'hinord' / 'gui' / 'ventana_principal.py').read_text(encoding='utf-8')
+        entradas = re.findall(r'\(\s*"[^"\s]*\s+([^"]+)",\s*\("\w+",\s*[^,]+,\s*(\w+)\)\)', codigo)
+        self.assertGreaterEqual(len(entradas), 11)
+        for etiqueta, clase in entradas:
+            with self.subTest(menu=etiqueta):
+                self.assertTrue(f'| {etiqueta} |' in self.texto, f'falta la fila «{etiqueta}»')
+                self.assertTrue(f'`{clase}`' in self.texto, f'falta la clase `{clase}`')
+
+
 if __name__ == '__main__':
     unittest.main()
