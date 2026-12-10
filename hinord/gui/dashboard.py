@@ -167,5 +167,8 @@ class Dashboard(QWidget):
             return
         if not ruta.lower().endswith('.xlsx'):
             ruta += '.xlsx'
-        generar_excel(self.datos, ruta, self.usuario)
+        try:
+            generar_excel(self.datos, ruta, self.usuario)
+        except OSError as e:   # antes el error no se mostraba: el botón parecía no hacer nada
+            raise ValueError(mensajes.no_se_pudo_guardar(ruta, e)) from e
         mensajes.info(self, 'Dashboard', f'Reporte de Excel guardado en:\n{ruta}')

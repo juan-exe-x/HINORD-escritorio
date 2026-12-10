@@ -186,6 +186,18 @@ class PantallaDashboard(unittest.TestCase):
             w.exportar()
         self.info.assert_not_called()
 
+    def test_exportar_a_un_archivo_bloqueado_avisa(self):
+        """Antes el PermissionError (archivo abierto en Excel) no se mostraba: el botón parecía no hacer nada."""
+        w = Dashboard('admin')
+        for error, texto in [(PermissionError(13, 'Permission denied'), '¿Excel?'), (OSError(28, 'No space left on device'), 'No space left')]:
+            with self.subTest(error=error), patch('hinord.gui.dashboard.QFileDialog.getSaveFileName', return_value=('/tmp/x.xlsx', 'Excel')), \
+                    patch('hinord.gui.dashboard.generar_excel', side_effect=error):
+                self.error.reset_mock()
+                w.ejecutar(w.exportar)
+                self.error.assert_called_once()
+                self.assertIn(texto, self.error.call_args.args[2])
+        self.info.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

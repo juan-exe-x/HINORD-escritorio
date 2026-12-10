@@ -73,5 +73,8 @@ class Reportes(Pantalla):
         ruta, _ = QFileDialog.getSaveFileName(self, 'Guardar reporte', sugerido, 'CSV (*.csv)')
         if not ruta:
             return
-        n = exportar_csv(self.filas, self.columnas, ruta)
+        try:
+            n = exportar_csv(self.filas, self.columnas, ruta)
+        except OSError as e:   # antes el error no se mostraba: el botón parecía no hacer nada
+            raise ValueError(mensajes.no_se_pudo_guardar(ruta, e)) from e
         mensajes.info(self, 'Reportes', f'Se guardaron {n} fila(s) en:\n{ruta}')

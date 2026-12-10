@@ -149,6 +149,15 @@ class PantallaReportes(unittest.TestCase):
         self.assertEqual(fila[0][0], 'mes')
         self.assertEqual(fila[1][0], '2026-01')
 
+    def test_exportar_a_un_archivo_bloqueado_avisa(self):
+        w = Reportes()
+        with patch('hinord.gui.reportes.QFileDialog.getSaveFileName', return_value=('/tmp/x.csv', 'CSV')), \
+                patch('hinord.gui.reportes.exportar_csv', side_effect=PermissionError(13, 'Permission denied')):
+            w.ejecutar(w.exportar)
+        self.error.assert_called_once()
+        self.assertIn('abierto en otro programa', self.error.call_args.args[2])
+        self.info.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
