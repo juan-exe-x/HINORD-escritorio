@@ -5,9 +5,11 @@ import subprocess
 import time
 import unittest
 import urllib.request
+from unittest.mock import patch
 
 import pymysql
 
+from hinord.config import cargar_config
 from hinord.conexion import conectar
 from hinord.sync.agente import ErrorSync, Sincronizador
 
@@ -18,9 +20,27 @@ RAIZ_WEB = os.environ.get("HINORD_WEB_DIR", "/home/claude/proy/web")
 NUBE = os.environ.get("HINORD_SYNC_NUBE", "ganadb_synccloud_test")
 
 
+def _servidor():
+    """El servidor de MariaDB de la prueba: el mismo que usa conectar() (config.ini o HINORD_DB_HOST / HINORD_DB_PORT)."""
+    cfg = cargar_config()
+    return cfg["host"], int(cfg["port"])
+
+
 def _admin(db=None):
-    return pymysql.connect(host="127.0.0.1", user="hinord_user", password=CLAVE_DB, database=db, autocommit=True,
+    # Antes iba siempre a 127.0.0.1:3306 aunque conectar() y el PHP usaran otro servidor. Como setUpClass borra las
+    # tablas de la base «nube», las tres conexiones tienen que ir al mismo servidor.
+    host, puerto = _servidor()
+    return pymysql.connect(host=host, port=puerto, user="hinord_user", password=CLAVE_DB, database=db, autocommit=True,
                            cursorclass=pymysql.cursors.DictCursor, charset="utf8mb4")
+
+
+class MismoServidor(unittest.TestCase):
+    def test_la_prueba_y_el_php_usan_el_servidor_de_la_configuracion(self):
+        with patch.dict(os.environ, {"HINORD_DB_HOST": "10.0.0.9", "HINORD_DB_PORT": "3399"}), \
+             patch("pymysql.connect") as conexion:
+            _admin("x")
+            self.assertEqual(_servidor(), ("10.0.0.9", 3399))
+        self.assertEqual((conexion.call_args.kwargs["host"], conexion.call_args.kwargs["port"]), ("10.0.0.9", 3399))
 
 
 @unittest.skipUnless(shutil.which("php") and os.environ.get("HINORD_SYNC_TEST") and os.environ.get("HINORD_TEST_DB") and
@@ -33,9 +53,12 @@ class TestSync(unittest.TestCase):
             c.execute("SELECT TABLE_NAME n, TABLE_TYPE t FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()")
             for f in c.fetchall():
                 c.execute(f"DROP {'VIEW' if f['t'] == 'VIEW' else 'TABLE'} `{f['n']}`")
-        env = dict(os.environ, HINORD_DB_HOST="127.0.0.1", HINORD_DB_NAME=NUBE, HINORD_DB_USER="hinord_user",
+        host, puerto = _servidor()
+        env = dict(os.environ, HINORD_DB_HOST=host, HINORD_DB_PORT=str(puerto), HINORD_DB_NAME=NUBE, HINORD_DB_USER="hinord_user",
                    HINORD_DB_PASSWORD=CLAVE_DB, HINORD_SYNC_TOKEN=TOKEN)
-        cls.php = subprocess.Popen(["php", "-S", f"127.0.0.1:{PUERTO}", "-t", RAIZ_WEB], env=env,
+        # Los avisos de PHP (p. ej. «Deprecated» en PHP 8.5) van al registro del servidor y no delante del JSON de la
+        # respuesta, que el escritorio ya no podría leer. Así se configura PHP en un servidor de verdad.
+        cls.php = subprocess.Popen(["php", "-d", "display_errors=0", "-d", "log_errors=1", "-S", f"127.0.0.1:{PUERTO}", "-t", RAIZ_WEB], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(40):
             try:
