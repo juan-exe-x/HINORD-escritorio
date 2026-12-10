@@ -1,17 +1,20 @@
 """Archivos de instalación y del script de pruebas: que una instalación desde cero tenga todo lo necesario."""
 import ast
 import io
+import os
 import re
 import shutil
 import subprocess
 import tokenize
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 from hinord import seguridad
 
 RAIZ = Path(__file__).resolve().parent.parent
+CON_BASE = os.environ.get('HINORD_TEST_DB') == '1' and os.environ.get('HINORD_DB_NAME', '').endswith('_test')
 
 
 def lineas(nombre):
@@ -134,6 +137,69 @@ class Documentacion(unittest.TestCase):
         guia = (RAIZ / 'GUIA_SINCRONIZACION.md').read_text(encoding='utf-8')
         for tabla in EXCLUIDAS - {'hinord_cambios', 'hinord_sync_estado'}:
             self.assertIn(f'`{tabla}`', guia)
+
+
+def modelo_de_datos():
+    """(texto, entidades, relaciones) de docs/MODELO_DATOS.md: entidades = {tabla: {columna: {'PK', 'FK'…}}} del
+    diagrama Mermaid y relaciones = {(tabla de arriba, tabla que la referencia)}."""
+    texto = (RAIZ / 'docs' / 'MODELO_DATOS.md').read_text(encoding='utf-8')
+    bloque = re.search(r'```mermaid\n(.*?)```', texto, re.S).group(1)
+    entidades = {}
+    for nombre, cuerpo in re.findall(r'^\s*(\w+) \{\n(.*?)^\s*\}', bloque, re.S | re.M):
+        entidades[nombre] = {m.group(1): set(re.findall(r'PK|FK|UK', m.group(2) or ''))
+                             for m in (re.match(r'\s*\w+ (\w+)((?: (?:PK|FK|UK),?)*)(?: "[^"]*")?\s*$', l)
+                                       for l in cuerpo.splitlines()) if m}
+    relaciones = set(re.findall(r'^\s*(\w+) [|o}]{2}--[|o{]{2} (\w+) :', bloque, re.M))
+    return texto, entidades, relaciones
+
+
+class ModeloDeDatos(unittest.TestCase):
+    """docs/MODELO_DATOS.md debe seguir al día con lo que consulta el programa."""
+
+    def setUp(self):
+        self.texto, self.entidades, self.relaciones = modelo_de_datos()
+
+    def test_nombra_cada_tabla_y_vista_que_usa_el_programa(self):
+        sql = re.compile(r'\b(?:FROM|JOIN|INTO|UPDATE|EXISTS)\s+`?([A-Za-z_]\w*)`?')
+        usadas = {m.group(1) for p in (RAIZ / 'hinord').rglob('*.py') for m in sql.finditer(p.read_text(encoding='utf-8'))}
+        usadas -= {'information_schema'}
+        self.assertGreater(len(usadas), 20)
+        for tabla in sorted(usadas):
+            with self.subTest(tabla=tabla):
+                self.assertTrue(tabla in self.entidades or f'`{tabla}`' in self.texto, tabla)
+
+    def test_el_diagrama_se_lee_y_sus_relaciones_unen_tablas_dibujadas(self):
+        self.assertGreaterEqual(len(self.entidades), 17)
+        self.assertGreaterEqual(len(self.relaciones), 16)          # pares distintos: gestación y cría usan registro varias veces
+        self.assertEqual(self.entidades['registro']['IDICA'], {'UK'})
+        self.assertEqual(self.entidades['hinord_anulacion_uso']['id_uso'], {'PK', 'FK'})
+        for arriba, abajo in self.relaciones:
+            with self.subTest(relacion=f'{arriba} -> {abajo}'):
+                self.assertIn(arriba, self.entidades)
+                self.assertIn(abajo, self.entidades)
+
+
+@unittest.skipUnless(CON_BASE, 'Requiere HINORD_TEST_DB=1 y una base *_test (bash ejecutar_pruebas.sh)')
+class ModeloDeDatosEnLaBase(unittest.TestCase):
+    """Cada llave foránea de la base aparece en el diagrama, y las que borran en cascada o dejan NULL lo dicen."""
+
+    def test_cada_llave_foranea_esta_documentada(self):
+        from hinord.conexion import conectar
+        texto, entidades, relaciones = modelo_de_datos()
+        with closing(conectar()) as con, con.cursor() as cur:
+            cur.execute('SELECT k.TABLE_NAME AS t, k.COLUMN_NAME AS c, k.REFERENCED_TABLE_NAME AS r, rc.DELETE_RULE AS regla '
+                        'FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS rc '
+                        'ON rc.CONSTRAINT_SCHEMA = k.TABLE_SCHEMA AND rc.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND rc.TABLE_NAME = k.TABLE_NAME '
+                        'WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL')
+            llaves = cur.fetchall()
+        self.assertGreaterEqual(len(llaves), 19)
+        for f in llaves:
+            with self.subTest(llave=f"{f['t']}.{f['c']} -> {f['r']}"):
+                if f['t'] in entidades:
+                    self.assertIn('FK', entidades[f['t']].get(f['c'], set()))
+                    self.assertIn((f['r'], f['t']), relaciones)
+                if f['regla'] not in ('RESTRICT', 'NO ACTION') and (f['t'] in entidades or f"`{f['t']}`" in texto):
+                    self.assertTrue(f"`{f['t']}.{f['c']}`" in texto, f"{f['regla']}: falta `{f['t']}.{f['c']}` en el documento")
 
 
 if __name__ == '__main__':
