@@ -44,10 +44,19 @@ Con los datos de ejemplo cargados, el usuario de prueba es `admin` / `admin123`.
 - **Reportes:** reemplazan los paneles de Swing por un solo módulo con resumen, listados y exportación a CSV (se abre en Excel).
 
 ## Pendiente
-Recomendaciones con IA (RecomendacionesIA/GeminiIA): requieren una clave de API que se leerá de la variable de entorno `GEMINI_API_KEY`, nunca del código. Gráficas del dashboard.
+- Recomendaciones con IA (RecomendacionesIA/GeminiIA): requieren una clave de API que se leerá de la variable de entorno `GEMINI_API_KEY`, nunca del código.
+- Una pantalla para crear usuarios y cambiar contraseñas (por ahora se hace en MariaDB; ver abajo).
 
 ## Usuarios compartidos con la página web
-Los usuarios se crean y se cambian en el programa de escritorio. Las contraseñas se guardan con hash (PBKDF2-SHA256, `hinord/seguridad.py`) y, al sincronizar, el escritorio envía a la web solo ese hash (`api/sync.php`, acción `usuarios`). Así el mismo usuario y la misma contraseña sirven en los dos lados. Si una contraseña antigua estaba en texto plano, se convierte sola la primera vez.
+El programa de escritorio todavía **no** tiene una pantalla de usuarios: solo inicia sesión con los que ya están en la tabla `usuario` (con los datos de ejemplo, `admin` / `admin123`). Para crear uno, genere el hash de su contraseña y péguelo desde el cliente de MariaDB:
+
+    python -c "import getpass; from hinord.seguridad import hashear; print(hashear(getpass.getpass('Contraseña nueva: ')))"
+    mariadb -u hinord_user -p ganadb
+    MariaDB [ganadb]> INSERT INTO usuario (user, password) VALUES ('ana', 'pegue-aquí-el-hash');
+
+(Escriba el `INSERT` dentro del cliente, como se muestra: el hash lleva signos `$` que la terminal cambiaría si fuera entre comillas dobles en `mariadb -e "..."`.) Para cambiar una contraseña, lo mismo con `UPDATE usuario SET password='...' WHERE user='ana';`.
+
+Las contraseñas se guardan con hash (PBKDF2-SHA256, `hinord/seguridad.py`). Si alguna quedó en texto plano (del sistema Java), se convierte sola en el primer inicio de sesión de ese usuario o en la siguiente sincronización. La tabla `usuario` no viaja con las demás tablas: al sincronizar, el escritorio envía a la web solo el nombre de cada usuario y el hash de su contraseña, nunca la contraseña (`api/sync.php`, acción `usuarios`). Así el mismo usuario y la misma contraseña sirven en los dos lados.
 
 ## Pruebas
 Primero instale las dependencias de desarrollo (`pip install -r requirements-dev.txt`, agrega pytest). Después, `bash ejecutar_pruebas.sh` crea una copia aislada de la base (`ganadb_test`) y ejecuta todas las pruebas. Las de sincronización necesitan además PHP y `HINORD_SYNC_TEST=1`, `HINORD_TEST_DB_PASSWORD=<clave de hinord_user>`.

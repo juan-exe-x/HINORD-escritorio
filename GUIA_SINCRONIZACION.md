@@ -33,9 +33,13 @@ intervalo = 10
 Prueba: `python sincronizar.py` (la primera vez crea las tablas en la nube y sube todo). Luego `python app.py`.
 
 ## Qué se sincroniza y reglas
-- Todas las tablas del sistema (animales, insumos, leche, ventas, sanidad, reproducción…), **excepto** usuarios y contraseñas.
+- Todas las tablas del sistema (animales, insumos, leche, ventas, sanidad, reproducción…), **excepto** las de usuarios (`usuario` y `usuarios_web`). De los usuarios del escritorio se envía aparte solo el nombre y el hash de la contraseña (acción `usuarios`), nunca la contraseña, para que sirvan también en la web.
 - La web solo escribe en lo que ya tenía (insumos y usuarios web); el resto lo ven en el tablero.
 - Si algo cambia en los dos lados a la vez, gana el último cambio que llegue.
 - Los ids nuevos del escritorio son impares y los de la web pares: no chocan aunque trabajen a la vez.
+- Los cambios que bajan de la web se aplican por lotes completos. Si una fila no se puede guardar (por ejemplo, un animal con un IDICA que en el escritorio ya tiene otro animal), **no se aplica nada de ese lote**. La barra inferior muestra `⚠` con la tabla, la fila y el motivo. Corrija el dato en uno de los dos lados y la siguiente sincronización lo aplicará. Nunca se sobrescribe otra fila por un dato repetido.
+- La dirección debe empezar por `https://`: la clave y los hashes de contraseñas viajan en cada envío. `http://` solo se acepta si el servidor está en el mismo equipo (`localhost`, `127.0.0.1`).
+- Al cerrar sesión o el programa con un envío en curso, la ventana se cierra igual; lo que falte se envía la próxima vez.
+- Las pruebas nunca sincronizan con la web real: `ejecutar_pruebas.sh` fija `HINORD_SYNC_DESACTIVADA=1`, y una base cuyo nombre termina en `_test` solo sincroniza con un servidor del mismo equipo.
 - Si agregas tablas nuevas a la base: `python sincronizar.py --reinstalar`.
 - La clave (`token`) y `config.ini` no se suben a GitHub.
