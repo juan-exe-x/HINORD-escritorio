@@ -10,4 +10,6 @@ sudo "$MYSQL" -u root -e "DROP DATABASE IF EXISTS ganadb_test; CREATE DATABASE g
 sudo "$DUMP" -u root --routines --triggers ganadb | sudo "$MYSQL" -u root ganadb_test || exit 1
 sudo "$MYSQL" -u root -N -e "SELECT CONCAT('GRANT ALL ON ganadb_test.* TO ''',user,'''@''',host,''';') FROM mysql.user WHERE user='hinord_user'" | sudo "$MYSQL" -u root
 export HINORD_TEST_DB=1 HINORD_DB_NAME=ganadb_test
+# Nunca sincronizar con la página web mientras corren las pruebas (algunas abren la ventana principal).
+export HINORD_SYNC_DESACTIVADA=1
 python -m pytest tests -v 2>&1 | tee resultado_pruebas.txt
