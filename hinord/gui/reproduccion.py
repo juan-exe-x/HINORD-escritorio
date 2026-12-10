@@ -76,7 +76,8 @@ class FechaHastaHoy(QDateEdit):
 
     Antes el tope era el día en que se abrió la pantalla: si el programa seguía abierto después de medianoche, no
     dejaba elegir la fecha de hoy y «Limpiar» ponía la de ayer. Ahora el tope se renueva al mostrar, enfocar o pulsar
-    el campo y cada vez que el programa le asigna una fecha."""
+    el campo y cada vez que el programa le asigna una fecha. Si el campo está vacío (en su fecha mínima, que se
+    muestra con un texto como «Seleccione la fecha»), el calendario se abre en el mes actual y no en esa fecha."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -101,7 +102,10 @@ class FechaHastaHoy(QDateEdit):
 
     def mousePressEvent(self, e):
         self.renovar_tope()
-        super().mousePressEvent(e)
+        super().mousePressEvent(e)                                  # aquí Qt abre el calendario si se pulsó la flecha
+        if self.calendarPopup() and self.specialValueText() and self.date() == self.minimumDate():
+            hoy = QDate.currentDate()
+            self.calendarWidget().setCurrentPage(hoy.year(), hoy.month())
 
 
 def fecha():

@@ -14,7 +14,9 @@ from .tema import estilizar_tabla, pintar_estado
 
 COLUMNAS = ["IDICA", "Nombre", "Sexo", "Raza", "Clasificación", "Edad", "Peso (kg)", "Estado"]
 ESTADOS = ["Activo", "Vendido", "Enfermo", "Muerto", "Inactivo"]
-SIN_FECHA = QDate(1990, 1, 1)          # la fecha mínima se muestra vacía: significa «sin fecha»
+# La fecha mínima se muestra vacía y significa «sin fecha». Antes era 1990-01-01: un animal nacido antes de esa fecha
+# (o ese mismo día) aparecía sin fecha y no se podía actualizar sin inventarle otra.
+SIN_FECHA = QDate(1900, 1, 1)
 LARGO_TEXTO = 60                       # nombre y raza son VARCHAR(60) en la tabla registro
 
 

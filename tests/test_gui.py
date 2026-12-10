@@ -5,7 +5,7 @@ from datetime import date
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QDate  # noqa: E402
+from PySide6.QtCore import QDate, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -123,6 +123,7 @@ class FalsoRegistroDAO:
 
     def __init__(self, animales):
         self.animales = list(animales)
+        self.enviados = []
 
     def listar(self, texto=""):
         return list(self.animales)
@@ -131,9 +132,11 @@ class FalsoRegistroDAO:
         return [a for a in self.animales if a.idica == idica]
 
     def guardar(self, **datos):
+        self.enviados.append(datos)
         return -1
 
     def actualizar(self, idregistro, **datos):
+        self.enviados.append(datos)
         return False
 
 
@@ -167,6 +170,29 @@ class PantallaSinBase(unittest.TestCase):
         self.w.dt_fecnac.setDate(QDate.currentDate())
         self.assertEqual(self.w.dt_fecnac.date(), QDate.currentDate())
         self.assertEqual(self.avisos, [])
+
+    def test_animal_nacido_antes_de_1990_conserva_su_fecha(self):
+        # Antes la fecha mínima (la que significa «sin fecha») era 1990-01-01: este animal salía sin fecha y al
+        # actualizarlo pedía completar los campos obligatorios.
+        abuela = Registro(idregistro=5, nombre="Abuela", idica=100000005, fecnac=date(1988, 4, 2), raza="Criollo",
+                          sexo="HEMBRA", edad=38, peso=430.0, clasificacion="Vaca", estado_animal="Activo")
+        self.w.dao.animales.append(abuela)
+        self.w.cargar_tabla()
+        self.w.tabla.selectRow(2)
+        self.assertEqual(self.w.dt_fecnac.date(), QDate(1988, 4, 2))
+        self.w.actualizar()
+        self.assertEqual(self.w.dao.enviados[-1]["fecnac"], date(1988, 4, 2))
+        self.assertNotIn(("error", "Por favor complete todos los campos obligatorios."), self.avisos)
+
+    def test_sin_fecha_el_calendario_abre_en_el_mes_actual(self):
+        d = self.w.dt_fecnac                                                  # vacío: «Seleccione la fecha»
+        d.resize(220, 32)
+        QTest.mousePress(d, Qt.MouseButton.LeftButton, pos=QPoint(d.width() - 6, d.height() // 2))   # la flecha
+        hoy, calendario = QDate.currentDate(), d.calendarWidget()
+        self.addCleanup(calendario.parentWidget().hide)
+        self.assertTrue(calendario.parentWidget().isVisible())
+        self.assertEqual((calendario.yearShown(), calendario.monthShown()), (hoy.year(), hoy.month()))
+        self.assertEqual(d.date(), SIN_FECHA)                                 # abrir el calendario no elige ninguna fecha
 
     def test_nombre_y_raza_no_pasan_de_lo_que_cabe_en_la_base(self):
         for campo in (self.w.txt_nombre, self.w.txt_raza):
