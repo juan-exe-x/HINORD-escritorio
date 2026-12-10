@@ -71,8 +71,10 @@ class LoteSemenDAO:
         return self._escribir("UPDATE lote_semen SET activo = 0 WHERE id_lote = %s", (id_lote,))
 
     def descontar_dosis(self, id_lote: int) -> bool:
-        """Resta una dosis si queda alguna. (Al registrar una inseminación esto se hace dentro de GestacionDAO.insertar.)"""
-        return self._escribir("UPDATE lote_semen SET dosis_disponibles = dosis_disponibles - 1 WHERE id_lote = %s AND dosis_disponibles > 0", (id_lote,))
+        """Resta una dosis si el lote está activo y le queda alguna, con la misma condición que GestacionDAO.insertar
+        (que hace este descuento dentro de su transacción al registrar una inseminación)."""
+        return self._escribir("UPDATE lote_semen SET dosis_disponibles = dosis_disponibles - 1 "
+                              "WHERE id_lote = %s AND dosis_disponibles > 0 AND activo = 1", (id_lote,))
 
     def _escribir(self, sql: str, params: tuple) -> bool:
         try:
@@ -91,12 +93,6 @@ class LoteSemenDAO:
         except pymysql.MySQLError as e:
             log.error("Error en totales de lotes: %s", e)
             return 0
-
-    def total_lotes(self) -> int:
-        return self._escalar("SELECT COUNT(*) FROM lote_semen")
-
-    def total_dosis(self) -> int:
-        return self._escalar("SELECT SUM(dosis_disponibles) FROM lote_semen")
 
     def stock_bajo(self) -> int:
         return self._escalar(f"SELECT COUNT(*) FROM lote_semen WHERE dosis_disponibles <= {DOSIS_STOCK_BAJO} AND activo = 1")

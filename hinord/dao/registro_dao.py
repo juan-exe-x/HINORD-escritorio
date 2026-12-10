@@ -70,11 +70,7 @@ class RegistroDAO:
         try:
             with closing(conectar()) as con, con.cursor() as cur:
                 cur.execute("SELECT * FROM registro WHERE IDICA = %s", (idica,))
-                return [Registro(
-                    idregistro=int(f["idregistro"]), nombre=f["nombre"], idica=int(f["IDICA"]), fecnac=f["fecnac"],
-                    raza=f["raza"] or "", sexo=f["sexo"] or "", edad=int(f["edad"] or 0), peso=float(f["peso"] or 0),
-                    clasificacion=f["clasificacion"] or "", estado_animal=f["estado_animal"] or "",
-                ) for f in cur.fetchall()]
+                return [self._a_registro(f) for f in cur.fetchall()]
         except pymysql.MySQLError as e:
             log.error("Error al buscar datos: %s", e)
             return []

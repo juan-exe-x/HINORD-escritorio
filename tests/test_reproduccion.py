@@ -71,6 +71,15 @@ class PruebasLotes(Base):
         self.assertNotIn("TEST-1", [l.codigo_lote for l in dao.obtener_disponibles()])               # agotado: no se ofrece
         self.assertIn("TEST-1", [l.codigo_lote for l in dao.obtener_todos()])
 
+    def test_lote_desactivado_no_descuenta_dosis(self):
+        # Igual que al registrar una inseminación: antes descontar_dosis restaba también de un lote desactivado.
+        dao = LoteSemenDAO()
+        dao.insertar(LoteSemen(codigo_lote="TEST-INACTIVO", dosis_disponibles=3))
+        lote = dao.buscar_por_codigo("TEST-INACTIVO")[0]
+        self.assertTrue(dao.desactivar(lote.id_lote))
+        self.assertFalse(dao.descontar_dosis(lote.id_lote))
+        self.assertEqual(dao.obtener_por_id(lote.id_lote).dosis_disponibles, 3)
+
     def test_stock_bajo(self):
         dao = LoteSemenDAO()
         antes = dao.stock_bajo()
@@ -155,13 +164,12 @@ class PruebasGestacion(Base):
         self.assertEqual(dao.obtener_por_id(gid).estado, "no_gestante")
         self.assertNotIn(gid, [a.id_gestacion for a in dao.obtener_activas()])
 
-    def test_actualizar_recalcula_fecha_de_parto(self):
-        vaca, dao = crear_vaca(4), GestacionDAO()
-        g = servicio(vaca)
-        gid = dao.insertar(g)
-        g.fecha_servicio = date(2026, 1, 1)
-        self.assertTrue(dao.actualizar(g))
-        self.assertEqual(dao.obtener_por_id(gid).fecha_parto_estimada, date(2026, 10, 11))
+    def test_no_hay_metodos_que_cambien_servicios_o_partos_sin_validar(self):
+        # Se quitaron porque nada los usaba y se saltaban las validaciones de insertar y registrar (hembra activa,
+        # un solo servicio abierto, gestación cerrada junto con el parto).
+        for clase, metodo in [(GestacionDAO, "actualizar"), (GestacionDAO, "marcar_parto_registrado"),
+                              (PartoDAO, "actualizar"), (PartoDAO, "eliminar")]:
+            self.assertFalse(hasattr(clase, metodo), f"{clase.__name__}.{metodo}")
 
 
 class PruebasParto(Base):

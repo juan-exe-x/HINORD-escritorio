@@ -7,7 +7,7 @@ en cria) ocurre en UNA sola transacción. En Java eran pasos sueltos desde la pa
 import logging
 from contextlib import closing
 from datetime import date, datetime
-from typing import List, Optional, Sequence
+from typing import List, Sequence
 
 import pymysql
 
@@ -80,21 +80,6 @@ class PartoDAO:
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", (id_parto, id_nuevo, id_madre, c.id_padre_o_lote, sexo, c.peso, c.condicion_nacimiento, c.observaciones))
         return id_nuevo
 
-    def actualizar(self, id_parto: int, fecha_hora_parto: datetime, tipo_parto: str, duracion_trabajo: str, estado_vaca_posparto: str,
-                   expulsion_placenta: str, calostro_suministrado: str, asistencia_veterinaria: bool, medicamentos_aplicados: str,
-                   observaciones: str) -> bool:
-        if tipo_parto not in TIPOS_PARTO:
-            raise ReglaNegocioError(f"Tipo de parto no válido: {tipo_parto!r}.")
-        return self._escribir(
-            "UPDATE partos_reproductivo SET fecha_hora_parto=%s, tipo_parto=%s, duracion_trabajo=%s, estado_vaca_posparto=%s, expulsion_placenta=%s, "
-            "calostro_suministrado=%s, asistencia_veterinaria=%s, medicamentos_aplicados=%s, observaciones=%s WHERE id_parto=%s",
-            (fecha_hora_parto, tipo_parto, duracion_trabajo, estado_vaca_posparto, expulsion_placenta, calostro_suministrado,
-             int(asistencia_veterinaria), medicamentos_aplicados, observaciones, id_parto))
-
-    def eliminar(self, id_parto: int) -> bool:
-        """Falla (False) si el parto ya tiene crías registradas: primero hay que resolver esas crías."""
-        return self._escribir("DELETE FROM partos_reproductivo WHERE id_parto = %s", (id_parto,))
-
     def buscar_madre_y_crias(self, filtro: str = "") -> List[dict]:
         """Lista de partos con su madre y la cantidad REAL de crías (en Java la cantidad estaba fija en 1)."""
         patron = f"%{filtro.strip()}%"
@@ -111,12 +96,3 @@ class PartoDAO:
         except pymysql.MySQLError as e:
             log.error("Error al buscar partos: %s", e)
             raise ValueError("No se pudo consultar reproducción. Revise la conexión y las vistas SQL.") from e
-
-    def _escribir(self, sql: str, params: tuple) -> bool:
-        try:
-            with closing(conectar()) as con, con.cursor() as cur:
-                cur.execute(sql, params)
-                return cur.rowcount > 0
-        except pymysql.MySQLError as e:
-            log.error("Error al escribir parto: %s", e)
-            return False

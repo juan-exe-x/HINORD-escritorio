@@ -152,7 +152,7 @@ class Dashboard(QWidget):
         self.g_repro.datos([(x['etiqueta'], x['n']) for x in d['reproductivo']])
         self.g_gastos.datos([(x['categoria'], x['total']) for x in d['gastos_categoria']])
         self.g_vacas.datos([(x['animal'], x['litros']) for x in d['top_vacas']])
-        colores = {'Vencida': '#b42e2e', 'Próxima': '#a55910', 'Agotado': '#b42e2e', 'Bajo': '#a55910', 'Vencida ': '#b42e2e', 'Parto próximo': '#a55910'}
+        colores = {'Vencida': '#b42e2e', 'Próxima': '#a55910', 'Agotado': '#b42e2e', 'Bajo': '#a55910', 'Parto próximo': '#a55910'}
         llenar(self.t_vacunas, [(x['nombre'], x['enfermedadpreviene'], x['fechaproxima'], x['estado']) for x in d['vacunas'][:12]], colores)
         llenar(self.t_partos, [(x['nombre_vaca'], x['fecha_parto_estimada'], x['dias_para_parto'], x['alerta']) for x in d['partos']], colores)
         llenar(self.t_stock, [(x['producto'], f"{x['stock_actual']:g}", f"{x['stock_minimo']:g}", x['estado']) for x in d['inventario_critico'][:12]], colores)

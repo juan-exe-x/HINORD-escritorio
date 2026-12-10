@@ -125,17 +125,6 @@ class GestacionDAO:
         return self._escribir("UPDATE gestacion SET estado = %s, tipo_confirmacion = %s, fecha_confirmacion = %s WHERE id_gestacion = %s AND estado IN ('pendiente_confirmacion','gestante_confirmada','confirmada','en_curso')",
                               (estado_por_confirmacion(tipo_confirmacion), tipo_confirmacion, fecha or date.today(), id_gestacion))
 
-    def marcar_parto_registrado(self, id_gestacion: int) -> bool:
-        return self._escribir("UPDATE gestacion SET estado = 'parto_registrado' WHERE id_gestacion = %s", (id_gestacion,))
-
-    def actualizar(self, g: Gestacion) -> bool:
-        g.fecha_parto_estimada = calcular_fecha_parto(g.fecha_servicio)
-        return self._escribir(
-            "UPDATE gestacion SET id_vaca=%s, tipo_fecundacion=%s, id_toro=%s, id_lote_semen=%s, id_donante=%s, fecha_servicio=%s, "
-            "fecha_parto_estimada=%s, observaciones=%s, numero_servicio=%s WHERE id_gestacion=%s",
-            (g.id_vaca, g.tipo_fecundacion, g.id_toro, g.id_lote_semen, g.id_donante, g.fecha_servicio, g.fecha_parto_estimada,
-             g.observaciones, g.numero_servicio, g.id_gestacion))
-
     def _escribir(self, sql: str, params: tuple) -> bool:
         try:
             with closing(conectar()) as con, con.cursor() as cur:
