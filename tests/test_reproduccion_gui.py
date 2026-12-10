@@ -4,11 +4,45 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import unittest
 from datetime import date
 from unittest.mock import patch
+from PySide6.QtCore import QDate, QEvent, QPoint, Qt
+from PySide6.QtGui import QFocusEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
-from hinord.gui.reproduccion import LotesSemen, Gestaciones, Partos, HistorialReproductivo
+from hinord.gui.reproduccion import LotesSemen, Gestaciones, Partos, HistorialReproductivo, fecha
 from hinord.gui.ventana_principal import VentanaPrincipal
 from hinord.modelos.reproduccion import Gestacion, EstadoReproductivo, FilaHistorial
 app = QApplication.instance() or QApplication([])
+
+class FechaDeHoy(unittest.TestCase):
+    """Con el programa abierto de un día para otro, los campos de fecha deben dejar elegir el día nuevo."""
+
+    def campo_abierto_ayer(self):
+        d = fecha()
+        d.setMaximumDate(QDate.currentDate().addDays(-1))          # como quedaba el tope si la pantalla se abrió ayer
+        self.addCleanup(d.deleteLater)
+        return d
+
+    def test_asignar_la_fecha_de_hoy_no_la_cambia_por_la_de_ayer(self):
+        d = self.campo_abierto_ayer()
+        d.setDate(QDate.currentDate())
+        self.assertEqual(d.date(), QDate.currentDate())
+
+    def test_al_usar_el_campo_el_tope_pasa_a_hoy(self):
+        usos = {'mostrar': lambda d: d.show(),
+                'enfocar': lambda d: QApplication.sendEvent(d, QFocusEvent(QEvent.Type.FocusIn)),
+                'pulsar': lambda d: QTest.mousePress(d, Qt.MouseButton.LeftButton, pos=QPoint(3, 3))}
+        for nombre, usar in usos.items():
+            with self.subTest(nombre):
+                d = self.campo_abierto_ayer()
+                usar(d)
+                self.assertEqual(d.maximumDate(), QDate.currentDate())
+
+    def test_sigue_sin_dejar_elegir_un_dia_futuro(self):
+        d = fecha()
+        self.addCleanup(d.deleteLater)
+        d.setDate(QDate.currentDate().addDays(1))
+        self.assertEqual(d.date(), QDate.currentDate())
+
 
 class Pantallas(unittest.TestCase):
     def setUp(self):

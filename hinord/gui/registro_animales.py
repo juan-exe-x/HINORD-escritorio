@@ -3,13 +3,13 @@ from datetime import date
 
 from PySide6.QtCore import QDate, QRegularExpression, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QFormLayout, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..dao.registro_dao import RegistroDAO
 from ..reglas import calcular_edad_y_clasificacion
 from . import mensajes
-from .reproduccion import elegir
+from .reproduccion import FechaHastaHoy, elegir
 from .tema import estilizar_tabla, pintar_estado
 
 COLUMNAS = ["IDICA", "Nombre", "Sexo", "Raza", "Clasificación", "Edad", "Peso (kg)", "Estado"]
@@ -50,10 +50,9 @@ class RegistroAnimales(QWidget):
         self.txt_nombre = QLineEdit(maxLength=LARGO_TEXTO)
         self.txt_idica = QLineEdit(placeholderText="Solo números")
         self.txt_idica.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,15}")))
-        self.dt_fecnac = QDateEdit(calendarPopup=True)
+        self.dt_fecnac = FechaHastaHoy(calendarPopup=True)
         self.dt_fecnac.setDisplayFormat("yyyy-MM-dd")
         self.dt_fecnac.setMinimumDate(SIN_FECHA)
-        self.dt_fecnac.setMaximumDate(QDate.currentDate())
         self.dt_fecnac.setSpecialValueText("Seleccione la fecha")
         self.txt_raza = QLineEdit(maxLength=LARGO_TEXTO)
         self.cbo_sexo = QComboBox()

@@ -71,11 +71,43 @@ def rellenar(control, opciones, vacio='Seleccione…', clave=None):
         control.currentIndexChanged.emit(control.currentIndex())
 
 
+class FechaHastaHoy(QDateEdit):
+    """Campo de fecha que no deja elegir días futuros, con el tope siempre en la fecha de hoy.
+
+    Antes el tope era el día en que se abrió la pantalla: si el programa seguía abierto después de medianoche, no
+    dejaba elegir la fecha de hoy y «Limpiar» ponía la de ayer. Ahora el tope se renueva al mostrar, enfocar o pulsar
+    el campo y cada vez que el programa le asigna una fecha."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.renovar_tope()
+
+    def renovar_tope(self):
+        hoy = QDate.currentDate()
+        if self.maximumDate() != hoy:
+            self.setMaximumDate(hoy)
+
+    def setDate(self, d):
+        self.renovar_tope()
+        super().setDate(d)
+
+    def showEvent(self, e):
+        self.renovar_tope()
+        super().showEvent(e)
+
+    def focusInEvent(self, e):
+        self.renovar_tope()
+        super().focusInEvent(e)
+
+    def mousePressEvent(self, e):
+        self.renovar_tope()
+        super().mousePressEvent(e)
+
+
 def fecha():
-    d = QDateEdit(QDate.currentDate())
+    d = FechaHastaHoy(QDate.currentDate())
     d.setCalendarPopup(True)
     d.setDisplayFormat('dd/MM/yyyy')
-    d.setMaximumDate(QDate.currentDate())
     return d
 
 

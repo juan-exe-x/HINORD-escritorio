@@ -137,8 +137,8 @@ class FalsoRegistroDAO:
         return False
 
 
-class AvisosSinBase(unittest.TestCase):
-    """Cuando no se puede guardar, el aviso dice el motivo real (antes siempre culpaba al IDICA)."""
+class PantallaSinBase(unittest.TestCase):
+    """Pantalla de animales con un DAO falso, sin base de datos."""
 
     def setUp(self):
         self.avisos = []
@@ -160,6 +160,13 @@ class AvisosSinBase(unittest.TestCase):
         self.w.cbo_sexo.setCurrentText("HEMBRA")
         self.w.dt_fecnac.setDate(QDate(2021, 6, 1))
         self.w.txt_peso.setText("400")
+
+    def test_nacido_hoy_se_puede_registrar_aunque_la_pantalla_se_abriera_ayer(self):
+        self.w.dt_fecnac.setMaximumDate(QDate.currentDate().addDays(-1))     # el tope que quedaba al pasar la medianoche
+        self.w.cbo_sexo.setCurrentText("HEMBRA")
+        self.w.dt_fecnac.setDate(QDate.currentDate())
+        self.assertEqual(self.w.dt_fecnac.date(), QDate.currentDate())
+        self.assertEqual(self.avisos, [])
 
     def test_nombre_y_raza_no_pasan_de_lo_que_cabe_en_la_base(self):
         for campo in (self.w.txt_nombre, self.w.txt_raza):
