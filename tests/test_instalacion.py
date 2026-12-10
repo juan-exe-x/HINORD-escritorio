@@ -138,6 +138,35 @@ class Documentacion(unittest.TestCase):
         for tabla in EXCLUIDAS - {'hinord_cambios', 'hinord_sync_estado'}:
             self.assertIn(f'`{tabla}`', guia)
 
+    def test_la_guia_del_readme_aplica_cada_script_de_database(self):
+        # Un script de database/ que no esté en la guía no se aplicaría en una instalación nueva.
+        readme = (RAIZ / 'README.md').read_text(encoding='utf-8')
+        en_la_guia = re.findall(r'ganadb < database/([\w.-]+\.sql)', readme)
+        self.assertEqual(len(en_la_guia), len(set(en_la_guia)), en_la_guia)
+        self.assertEqual(sorted(en_la_guia), sorted(p.name for p in (RAIZ / 'database').glob('*.sql')))
+
+    def test_los_enlaces_entre_documentos_llevan_a_algo_que_existe(self):
+        documentos = [RAIZ / 'README.md', RAIZ / 'CHANGELOG.md', RAIZ / 'GUIA_SINCRONIZACION.md', *sorted((RAIZ / 'docs').glob('*.md'))]
+        revisados = 0
+        for doc in documentos:
+            for destino in re.findall(r'\]\(([^)\s]+)\)', doc.read_text(encoding='utf-8')):
+                if destino.startswith(('http://', 'https://', 'mailto:')):
+                    continue
+                ruta, _, ancla = destino.partition('#')
+                archivo = (doc.parent / ruta) if ruta else doc
+                with self.subTest(documento=doc.name, enlace=destino):
+                    self.assertTrue(archivo.exists(), f'{doc.name}: no existe {destino}')
+                    if ancla:
+                        self.assertIn(ancla, anclas(archivo), f'{doc.name}: no hay un título para #{ancla}')
+                revisados += 1
+        self.assertGreater(revisados, 10)
+
+
+def anclas(archivo):
+    """Las anclas que GitHub crea para los títulos de un .md: minúsculas, sin puntuación y con guiones."""
+    titulos = re.findall(r'^#{1,6} +(.+?) *$', archivo.read_text(encoding='utf-8'), re.M)
+    return {re.sub(r'[^\w\- ]', '', t.lower()).replace(' ', '-') for t in titulos}
+
 
 def modelo_de_datos():
     """(texto, entidades, relaciones) de docs/MODELO_DATOS.md: entidades = {tabla: {columna: {'PK', 'FK'…}}} del
