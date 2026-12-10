@@ -194,6 +194,21 @@ class PantallaSanidad(unittest.TestCase):
         w.ver_pendientes()
         self.dao.pendientes.assert_called_with(30)
 
+    def test_editar_conserva_enfermedad_y_via_fuera_de_la_lista(self):
+        """Datos del sistema anterior: «Parásitos internos» o «Pour-on» no están en las listas y no deben cambiarse al guardar."""
+        def fila(n, enfermedad, via):
+            return dict(idprevenciones=n, idregistro=3, nombre='Luna', idica=111, enfermedadpreviene=enfermedad, vacunaaplicada='V',
+                        viaadministracion=via, dosis=Decimal('2.00'), fechaapli=date(2026, 1, 1), fechaproxima=None,
+                        veteresponsable='Dr. X', estado='Sin programar')
+        self.dao.listar.return_value = [fila(1, 'Rabia', 'Intramuscular'), fila(2, 'Parásitos internos', 'Pour-on'), fila(3, 'Fiebre aftosa', 'Oral')]
+        w = Sanidad()
+        for i, (enfermedad, via) in enumerate([('Rabia', 'Intramuscular'), ('Parásitos internos', 'Pour-on'), ('Fiebre Aftosa', 'Oral')]):
+            w.tabla.selectRow(i)
+            self.assertEqual((w.enfermedad.currentText(), w.via.currentText()), (enfermedad, via))
+            w.guardar_cambios()
+            d = self.dao.actualizar.call_args.args[1]
+            self.assertEqual((d['enfermedad'], d['via'], d['fecha_proxima']), (enfermedad, via, None))
+
 
 if __name__ == '__main__':
     unittest.main()

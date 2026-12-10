@@ -5,7 +5,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QLineEdit, QSpinBox
 from . import mensajes
-from .reproduccion import Pantalla, combo, fecha
+from .reproduccion import Pantalla, combo, elegir, fecha
 from ..dao.prevencion_dao import PrevencionDAO
 from ..dao.registro_dao import RegistroDAO
 from ..reglas import INTERVALOS_VACUNA, NOTAS_VACUNA, VIAS_ADMINISTRACION, proxima_aplicacion
@@ -99,9 +99,11 @@ class Sanidad(Pantalla):
         self.animal.setCurrentIndex(max(i, 0))
         self.animal.setEnabled(False); self.insumo.setEnabled(False)
         self.enfermedad.blockSignals(True); self.dias.blockSignals(True)
-        self.enfermedad.setCurrentText(f['enfermedadpreviene'] or 'Otra')
+        # Enfermedad y vía pueden venir del sistema anterior con textos que no están en las listas: se conservan.
+        elegir(self.enfermedad, f['enfermedadpreviene'] or 'Otra')
         self.vacuna.setText(f['vacunaaplicada'] or '')
-        self.via.setCurrentText(f.get('viaadministracion') or self.via.currentText())
+        if f.get('viaadministracion'):
+            elegir(self.via, f['viaadministracion'])
         self.dosis.setValue(float(f['dosis'] or 0))
         self.veterinario.setText(f['veteresponsable'] or '')
         if f['fechaapli']: self.aplicacion.setDate(a_qdate(f['fechaapli']))
