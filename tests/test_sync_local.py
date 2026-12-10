@@ -87,18 +87,47 @@ class CursorFalso:
             pass
         elif s.startswith('SELECT COLUMN_NAME c FROM information_schema.COLUMNS'):
             self.resultado = [{'c': 'id'}, {'c': 'nombre'}]
+        elif s.startswith('SELECT 1 FROM `'):
+            self.resultado = [{'1': 1}] if (s.split('`')[1], params[0]) in b.filas else []
         elif s.startswith('INSERT INTO `'):
             tabla = s.split('`')[1]
             columnas = [c.strip(' `') for c in s.split('(')[1].split(')')[0].split(',')]
             fila = dict(zip(columnas, params))
-            if len(str(fila.get('nombre', ''))) > 20:                  # modo estricto de MariaDB
-                raise pymysql.err.DataError(1406, "Data too long for column 'nombre' at row 1")
-            b.filas[(tabla, fila['id'])] = fila
+            self._revisar(tabla, fila)
+            choca = self._choque(tabla, fila)
+            if 'ON DUPLICATE KEY UPDATE' in s:
+                # Como MariaDB: la fila existente se encuentra por la llave primaria O por cualquier llave UNIQUE.
+                previa = (tabla, fila['id']) if (tabla, fila['id']) in b.filas else choca
+                if previa:
+                    b.filas.pop(previa)
+                b.filas[(tabla, fila['id'])] = fila
+            elif (tabla, fila['id']) in b.filas or choca:
+                raise pymysql.err.IntegrityError(1062, f"Duplicate entry '{fila['nombre']}' for key 'nombre'")
+            else:
+                b.filas[(tabla, fila['id'])] = fila
+        elif s.startswith('UPDATE `'):
+            tabla = s.split('`')[1]
+            columnas = [p.split('=')[0].strip(' `') for p in s.split(' SET ')[1].split(' WHERE ')[0].split(',')]
+            cambios, pk = dict(zip(columnas, params[:-1])), params[-1]
+            fila = dict(b.filas[(tabla, pk)], **cambios)
+            self._revisar(tabla, fila)
+            if self._choque(tabla, fila):
+                raise pymysql.err.IntegrityError(1062, f"Duplicate entry '{fila['nombre']}' for key 'nombre'")
+            b.filas[(tabla, pk)] = fila
         elif s.startswith('DELETE FROM `'):
             b.filas.pop((s.split('`')[1], params[0]), None)
         else:
             raise AssertionError(f'SQL no previsto en la prueba: {s}')
         return len(self.resultado)
+
+    @staticmethod
+    def _revisar(tabla, fila):
+        if len(str(fila.get('nombre', ''))) > 20:                      # modo estricto de MariaDB
+            raise pymysql.err.DataError(1406, "Data too long for column 'nombre' at row 1")
+
+    def _choque(self, tabla, fila):
+        """Otra fila (con otra llave primaria) que ya usa el mismo «nombre», que es UNIQUE."""
+        return next(((t, k) for (t, k), f in self.base.filas.items() if t == tabla and k != fila['id'] and f['nombre'] == fila['nombre']), None)
 
     def fetchall(self):
         return list(self.resultado)
@@ -199,6 +228,32 @@ class Bajada(unittest.TestCase):
         self.assertIsInstance(ctx.exception, ErrorSync)                       # sincronizar.py lo sigue mostrando
         self.assertEqual(self.base.filas, antes)                              # ni la fila 3 ni el borrado de la 2
         self.assertNotIn('pull_hasta', self.base.estado)                      # se volverá a pedir el mismo lote
+
+    def test_fila_que_choca_por_un_dato_unico_no_pisa_otra_fila(self):
+        """La web manda la fila 4 con el nombre «Sal», que aquí ya usa la fila 1 («nombre» es UNIQUE, como el IDICA de un
+        animal). Antes se sobrescribía la fila 1 y hasta cambiaba su id; ahora no se aplica nada y se avisa."""
+        antes = copy.deepcopy(self.base.filas)
+        self.respuesta = {'cambios': [dict(t='insumo', pk=[3], op='U', fila={'id': 3, 'nombre': 'Aguja'}),
+                                      dict(t='insumo', pk=[4], op='U', fila={'id': 4, 'nombre': 'Sal'})], 'hasta': 42}
+        with self.assertRaises(ErrorAplicar) as ctx:
+            self.s.bajar(self.base, {'insumo': ['id']})
+        self.assertIn('Duplicate entry', str(ctx.exception))
+        self.assertIn('[4]', str(ctx.exception))
+        self.assertEqual(self.base.filas, antes)                              # la fila 1 sigue siendo la 1, con su nombre
+        self.assertNotIn('pull_hasta', self.base.estado)
+
+    def test_actualiza_e_inserta_por_llave_primaria(self):
+        self.respuesta = {'cambios': [dict(t='insumo', pk=[1], op='U', fila={'id': 1, 'nombre': 'Sal mineral'}),
+                                      dict(t='insumo', pk=[5], op='U', fila={'id': 5, 'nombre': 'Sal'}),        # «Sal» quedó libre
+                                      dict(t='insumo', pk=[2], op='U', fila={'id': 2, 'nombre': 'Jeringa'})], 'hasta': 43}
+        self.assertEqual(self.s.bajar(self.base, {'insumo': ['id']}), 3)
+        self.assertEqual({k[1]: f['nombre'] for k, f in self.base.filas.items()}, {1: 'Sal mineral', 2: 'Jeringa', 5: 'Sal'})
+        self.assertEqual(self.base.estado['pull_hasta'], '43')
+
+    def test_fila_sin_su_llave_primaria_se_avisa(self):
+        self.respuesta = {'cambios': [dict(t='insumo', pk=[6], op='U', fila={'nombre': 'Sin id'})], 'hasta': 44}
+        with self.assertRaisesRegex(ErrorAplicar, "no trae la columna 'id'"):
+            self.s.bajar(self.base, {'insumo': ['id']})
 
     def test_hilo_avisa_el_dato_que_choca_y_no_dice_sin_conexion(self):
         textos = []

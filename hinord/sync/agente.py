@@ -276,24 +276,36 @@ class Sincronizador:
                 cond = " AND ".join(f"{_q(k)}=%s" for k in tablas[t])
                 cur.execute(f"DELETE FROM {_q(t)} WHERE {cond}", c["pk"])
             else:
-                self._upsert(cur, t, c["fila"])
-        except pymysql.MySQLError as e:
-            motivo = e.args[-1] if e.args else e
+                self._upsert(cur, t, c["fila"], tablas[t])
+        except (pymysql.MySQLError, KeyError) as e:
+            motivo = f"la fila no trae la columna {e}" if isinstance(e, KeyError) else (e.args[-1] if e.args else e)
             raise ErrorAplicar(f"No se pudo aplicar un cambio de la web en la tabla «{t}» (fila {c.get('pk')}): {motivo}. "
                                "No se aplicó nada de ese lote; corrija ese dato y se reintentará solo.") from e
 
     @staticmethod
-    def _upsert(cur, t, fila):
+    def _upsert(cur, t, fila, pk):
+        """Guarda una fila que llegó de la web: si ya existe esa llave primaria la actualiza; si no, la inserta.
+
+        Antes era INSERT ... ON DUPLICATE KEY UPDATE, que también encuentra la fila por cualquier llave UNIQUE: un animal
+        de la web con el mismo IDICA que OTRO animal de aquí sobrescribía a ese otro, le cambiaba el idregistro y dejaba
+        huérfanos sus ordeños, vacunas y servicios (mientras se baja, las llaves foráneas están apagadas). Ahora ese choque
+        da error de llave duplicada y bajar() no aplica el lote (ErrorAplicar dice qué fila revisar).
+        """
         cur.execute("""SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s
                        AND EXTRA NOT LIKE '%%GENERATED%%' AND EXTRA NOT LIKE '%%PERSISTENT%%'
                        AND (GENERATION_EXPRESSION IS NULL OR GENERATION_EXPRESSION='')""", (t,))
         validas = {f["c"] for f in cur.fetchall()}
         fila = {k: v for k, v in fila.items() if k in validas}
-        cols = list(fila)
-        marcas = ",".join(["%s"] * len(cols))
-        lista = ",".join(_q(c) for c in cols)
-        act = ",".join(f"{_q(c)}=VALUES({_q(c)})" for c in cols)
-        cur.execute(f"INSERT INTO {_q(t)} ({lista}) VALUES ({marcas}) ON DUPLICATE KEY UPDATE {act}", [fila[c] for c in cols])
+        llave = [fila[c] for c in pk]
+        cond = " AND ".join(f"{_q(c)}=%s" for c in pk)
+        cur.execute(f"SELECT 1 FROM {_q(t)} WHERE {cond} FOR UPDATE", llave)
+        if cur.fetchone():
+            resto = [c for c in fila if c not in pk]
+            if resto:
+                cur.execute(f"UPDATE {_q(t)} SET {','.join(f'{_q(c)}=%s' for c in resto)} WHERE {cond}", [fila[c] for c in resto] + llave)
+        else:
+            cols = list(fila)
+            cur.execute(f"INSERT INTO {_q(t)} ({','.join(_q(c) for c in cols)}) VALUES ({','.join(['%s'] * len(cols))})", [fila[c] for c in cols])
 
     # ---------- usuarios ----------
     def subir_usuarios(self, con) -> int:
