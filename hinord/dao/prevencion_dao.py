@@ -114,11 +114,21 @@ class PrevencionDAO:
                 raise ErrorSanidad('La vacunación ya no existe.')
 
     def eliminar(self, id_prevencion):
-        """Borra el registro. Devuelve cuántos consumos de inventario vigentes quedan ligados (hay que anularlos en Insumos)."""
+        """Borra la vacunación y, en la misma transacción, anula el consumo de inventario que generó (el stock vuelve).
+
+        Antes el consumo seguía vigente: el inventario quedaba descontado por una vacunación que ya no existía, a menos
+        que alguien lo anulara a mano en Insumos. El consumo no se borra: queda «Anulado» con el motivo, como historial.
+        Devuelve cuántos consumos se anularon (0 si no descontó inventario o si ya se había anulado).
+        """
         with errores(), transaccion() as cur:
-            cur.execute('DELETE FROM prevenciones WHERE idprevenciones=%s', (id_prevencion,))
-            if cur.rowcount == 0:
+            cur.execute('SELECT idregistro FROM prevenciones WHERE idprevenciones=%s FOR UPDATE', (id_prevencion,))
+            prevencion = cur.fetchone()
+            if not prevencion:
                 raise ErrorSanidad('La vacunación ya no existe.')
-            cur.execute('SELECT COUNT(*) AS n FROM uso_insumo u LEFT JOIN hinord_anulacion_uso a ON a.id_uso=u.id_uso WHERE u.lote=%s AND a.id_uso IS NULL',
-                        (f'{PREFIJO_LOTE}{id_prevencion}',))
-            return cur.fetchone()['n']
+            cur.execute('SELECT u.id_uso FROM uso_insumo u LEFT JOIN hinord_anulacion_uso a ON a.id_uso=u.id_uso '
+                        'WHERE u.lote=%s AND u.id_animal<=>%s AND a.id_uso IS NULL', (f'{PREFIJO_LOTE}{id_prevencion}', prevencion['idregistro']))
+            usos = [f['id_uso'] for f in cur.fetchall()]
+            for id_uso in usos:
+                InsumoDAO._anular_uso(cur, id_uso, f'Se eliminó la vacunación n.º {id_prevencion}')
+            cur.execute('DELETE FROM prevenciones WHERE idprevenciones=%s', (id_prevencion,))
+            return len(usos)

@@ -104,12 +104,28 @@ class IntegracionSanidad(unittest.TestCase):
         with self.assertRaises(ErrorSanidad):
             self.dao.actualizar(n + 9999, self.datos())
 
-    def test_eliminar_avisa_del_consumo(self):
+    def test_eliminar_anula_el_consumo_y_devuelve_el_stock(self):
         n = self.dao.registrar(self.datos(id_insumo=self.vac))
+        self.assertEqual(self.stock(), Decimal('18.00'))
         self.assertEqual(self.dao.eliminar(n), 1)
         self.assertEqual(self.dao.listar(self.pref), [])
+        self.assertEqual(self.stock(), Decimal('20.00'))                       # el inventario vuelve a como estaba
+        uso = self.ins.usos(id_animal=self.animal)[0]
+        self.assertEqual((uso['lote'], uso['estado'], uso['motivo_anulacion']), (f'SAN-{n}', 'Anulado', f'Se eliminó la vacunación n.º {n}'))
         with self.assertRaises(ErrorSanidad):
             self.dao.eliminar(n)
+        self.assertEqual(self.stock(), Decimal('20.00'))
+
+    def test_eliminar_con_consumo_ya_anulado_no_devuelve_dos_veces(self):
+        n = self.dao.registrar(self.datos(id_insumo=self.vac))
+        self.ins.anular_uso(self.ins.usos(id_animal=self.animal)[0]['id_uso'], 'Anulado a mano')
+        self.assertEqual(self.dao.eliminar(n), 0)
+        self.assertEqual(self.stock(), Decimal('20.00'))
+
+    def test_eliminar_sin_insumo(self):
+        n = self.dao.registrar(self.datos())
+        self.assertEqual(self.dao.eliminar(n), 0)
+        self.assertEqual((self.dao.listar(self.pref), self.stock()), ([], Decimal('20.00')))
 
     def test_pendientes_solo_ultima_dosis(self):
         hoy = date.today()
@@ -193,6 +209,26 @@ class PantallaSanidad(unittest.TestCase):
         self.assertEqual(self.dao.actualizar.call_args.args[0], 5)
         w.ver_pendientes()
         self.dao.pendientes.assert_called_with(30)
+
+    def test_eliminar_avisa_que_se_devolvio_el_stock(self):
+        self.dao.listar.return_value = [dict(idprevenciones=5, idregistro=3, nombre='Luna', idica=111, enfermedadpreviene='Rabia', vacunaaplicada='Rabivac',
+                                             viaadministracion='Intramuscular', dosis=Decimal('2.00'), fechaapli=date(2026, 1, 1),
+                                             fechaproxima=date(2027, 1, 1), veteresponsable='Dr. X', estado='Al día')]
+        w = Sanidad()
+        w.tabla.selectRow(0)
+        with patch('hinord.gui.mensajes.confirmar', return_value=True) as confirmar:
+            for anulados, esperado in [(1, 'el stock se devolvió'), (0, None)]:
+                self.dao.eliminar.return_value = anulados
+                w.tabla.selectRow(0)
+                w.eliminar()
+                texto = self.info.call_args.args[2]
+                self.assertTrue(texto.startswith('Vacunación eliminada.'))
+                if esperado:
+                    self.assertIn(esperado, texto)
+                else:
+                    self.assertNotIn('stock', texto)
+            self.assertIn('se devolverá', confirmar.call_args.args[2])
+        self.dao.eliminar.assert_called_with(5)
 
     def test_editar_conserva_enfermedad_y_via_fuera_de_la_lista(self):
         """Datos del sistema anterior: «Parásitos internos» o «Pour-on» no están en las listas y no deben cambiarse al guardar."""

@@ -131,10 +131,11 @@ class Sanidad(Pantalla):
 
     def eliminar(self):
         f = self.seleccionado()
-        if not mensajes.confirmar(self, 'Eliminar vacunación', f"¿Eliminar la vacunación de {f['nombre']} ({f['enfermedadpreviene']})?"):
+        if not mensajes.confirmar(self, 'Eliminar vacunación', f"¿Eliminar la vacunación de {f['nombre']} ({f['enfermedadpreviene']})?\n"
+                                  'Si descontó un insumo del inventario, ese consumo se anulará y el stock se devolverá.'):
             return
-        ligados = self.dao.eliminar(f['idprevenciones'])
-        aviso = '\nSu consumo de inventario sigue registrado: anúlelo en Insumos si fue un error.' if ligados else ''
+        anulados = self.dao.eliminar(f['idprevenciones'])
+        aviso = '\nSe anuló su consumo de inventario y el stock se devolvió (queda en el historial de Consumos).' if anulados else ''
         mensajes.info(self, 'Sanidad', 'Vacunación eliminada.' + aviso)
         self.nuevo(); self.recargar()
 

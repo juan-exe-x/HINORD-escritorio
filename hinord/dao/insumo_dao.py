@@ -193,17 +193,23 @@ class InsumoDAO:
     def anular_uso(self,id_uso,motivo):
         motivo=texto(motivo,200,True)
         with errores(),transaccion() as cur:
-            cur.execute('SELECT id_insumo,cantidad FROM uso_insumo WHERE id_uso=%s FOR UPDATE',(id_uso,))
-            u=cur.fetchone()
-            if not u: raise ErrorInsumo('El consumo no existe.')
-            cur.execute('SELECT id_uso FROM hinord_anulacion_uso WHERE id_uso=%s',(id_uso,))
-            if cur.fetchone(): raise ErrorInsumo('Este consumo ya fue anulado; no se devuelve stock dos veces.')
-            cur.execute('SELECT stock_actual FROM insumo WHERE id_insumo=%s FOR UPDATE',(u['id_insumo'],))
-            p=cur.fetchone()
-            if not p: raise ErrorInsumo('El insumo ya no existe.')
-            numero(p['stock_actual']+u['cantidad'])
-            cur.execute('INSERT INTO hinord_anulacion_uso(id_uso,motivo) VALUES(%s,%s)',(id_uso,motivo))
-            cur.execute('UPDATE insumo SET stock_actual=stock_actual+%s WHERE id_insumo=%s',(u['cantidad'],u['id_insumo']))
+            self._anular_uso(cur,id_uso,motivo)
+
+    @staticmethod
+    def _anular_uso(cur,id_uso,motivo):
+        """Anula un consumo dentro de una transacción ya abierta: lo marca como anulado y devuelve su cantidad al stock.
+        También lo usa Sanidad al eliminar una vacunación que había descontado inventario."""
+        cur.execute('SELECT id_insumo,cantidad FROM uso_insumo WHERE id_uso=%s FOR UPDATE',(id_uso,))
+        u=cur.fetchone()
+        if not u: raise ErrorInsumo('El consumo no existe.')
+        cur.execute('SELECT id_uso FROM hinord_anulacion_uso WHERE id_uso=%s',(id_uso,))
+        if cur.fetchone(): raise ErrorInsumo('Este consumo ya fue anulado; no se devuelve stock dos veces.')
+        cur.execute('SELECT stock_actual FROM insumo WHERE id_insumo=%s FOR UPDATE',(u['id_insumo'],))
+        p=cur.fetchone()
+        if not p: raise ErrorInsumo('El insumo ya no existe.')
+        numero(p['stock_actual']+u['cantidad'])
+        cur.execute('INSERT INTO hinord_anulacion_uso(id_uso,motivo) VALUES(%s,%s)',(id_uso,motivo))
+        cur.execute('UPDATE insumo SET stock_actual=stock_actual+%s WHERE id_insumo=%s',(u['cantidad'],u['id_insumo']))
 
     @staticmethod
     def _rango(desde,hasta):
