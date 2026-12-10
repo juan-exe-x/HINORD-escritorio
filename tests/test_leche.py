@@ -1,6 +1,8 @@
 """Reglas y transacciones de leche. Solo escribe en bases explícitas *_test."""
 import os
+import random
 import unittest
+from contextlib import closing
 from datetime import date,timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -8,6 +10,30 @@ from concurrent.futures import ThreadPoolExecutor
 from hinord.dao.leche_dao import LecheDAO,ErrorLeche,decimal_valido,rango,normalizar
 from hinord.dao.registro_dao import RegistroDAO
 from hinord.conexion import conectar
+
+DIAS_POR_PRUEBA=10
+LARGO_PERIODO=400   # alcanza para todas las pruebas de IntegracionLeche (cada una usa 10 días)
+
+
+def periodo_libre(intentos=200):
+    """Primer día de un período elegido al azar (1996-2014) sin ordeños ni ventas de leche vigentes.
+
+    Antes las fechas eran fijas (desde 2001-01-01): si la base de pruebas se reutilizaba, las ventas y ordeños que dejó
+    una corrida anterior se solapaban con los nuevos y cinco pruebas fallaban sin que hubiera ningún error en el programa.
+    """
+    azar=random.Random()
+    with closing(conectar()) as con,con.cursor() as cur:
+        for _ in range(intentos):
+            inicio=date(1996,1,1)+timedelta(days=azar.randrange(0,365*19))
+            fin=inicio+timedelta(days=LARGO_PERIODO)
+            cur.execute('SELECT COUNT(*) AS n FROM produccion_leche p LEFT JOIN hinord_anulacion_produccion_leche a ON a.id_produccion=p.id_produccion '
+                        'WHERE a.id_produccion IS NULL AND p.fecha BETWEEN %s AND %s',(inicio,fin))
+            ordenos=cur.fetchone()['n']
+            cur.execute('SELECT COUNT(*) AS n FROM venta_leche v LEFT JOIN hinord_anulacion_venta_leche a ON a.id_venta=v.id_venta '
+                        'WHERE a.id_venta IS NULL AND v.fecha_desde<=%s AND v.fecha_hasta>=%s',(fin,inicio))
+            if not ordenos and not cur.fetchone()['n']:
+                return inicio
+    raise RuntimeError('No se encontró un período libre para las pruebas de leche en la base *_test.')
 
 class ReglasLeche(unittest.TestCase):
     def test_limite_y_precision(self):
@@ -23,11 +49,24 @@ class ReglasLeche(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('HINORD_TEST_DB')=='1' and os.environ.get('HINORD_DB_NAME','').endswith('_test'),'Solo base aislada *_test con HINORD_TEST_DB=1')
 class IntegracionLeche(unittest.TestCase):
     contador=0
+    @classmethod
+    def setUpClass(cls):
+        cls.inicio=periodo_libre()
     def setUp(self):
         type(self).contador+=1
-        self.dia=date(2001,1,1)+timedelta(days=type(self).contador*10)
+        self.dia=self.inicio+timedelta(days=type(self).contador*DIAS_POR_PRUEBA)
+        self.assertLess(type(self).contador*DIAS_POR_PRUEBA,LARGO_PERIODO-DIAS_POR_PRUEBA)
         self.dao=LecheDAO();self.nombre='LECHE-'+uuid4().hex[:10]
         self.vaca=self.crear_animal('HEMBRA')
+    def tearDown(self):
+        """Anula lo que dejó la prueba (primero las ventas, después los ordeños): así otra corrida sobre la misma base no
+        encuentra ventas ni ordeños vigentes de esta. No se borra nada: queda como historial anulado."""
+        desde,hasta=self.dia-timedelta(days=DIAS_POR_PRUEBA//2),self.dia+timedelta(days=DIAS_POR_PRUEBA-1)
+        for v in self.dao.ventas(False):
+            if v['fecha_desde'] and v['fecha_hasta'] and v['fecha_desde']<=hasta and v['fecha_hasta']>=desde:
+                self.dao.anular_venta(v['id_venta'],'Limpieza de la prueba')
+        for p in self.dao.produccion(None,None,self.vaca):
+            self.dao.anular_produccion(p['id_produccion'],'Limpieza de la prueba')
     def crear_animal(self,sexo):
         idica=int(uuid4().hex[:10],16)
         id=RegistroDAO().guardar(self.nombre,idica,date(1995,1,1),'Holstein',sexo,6,450,'Vaca' if sexo=='HEMBRA' else 'Toro','Activo')
