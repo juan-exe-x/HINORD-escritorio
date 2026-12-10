@@ -62,11 +62,14 @@ def _q(n: str) -> str:
 
 
 class Sincronizador:
-    def __init__(self, url=None, token=None, timeout=20):
+    def __init__(self, url=None, token=None, timeout=20, parar=None):
         cfg = config_sync()
         self.url = url or cfg["url"]
         self.token = token or cfg["token"]
         self.timeout = timeout
+        # parar(): si devuelve True (se cerró el programa o la sesión) no se empieza otro lote; lo pendiente sigue
+        # anotado y se envía la próxima vez.
+        self.parar = parar or (lambda: False)
         self._tablas = None
         self._cookie = None
 
@@ -194,7 +197,7 @@ class Sincronizador:
         siga en la tabla se envía en la siguiente vuelta.
         """
         total = 0
-        while True:
+        while not self.parar():
             with con.cursor() as cur:
                 cur.execute("SELECT id,tabla,pk,op FROM hinord_cambios ORDER BY id LIMIT %s", (LOTE,))
                 filas = cur.fetchall()
@@ -217,11 +220,12 @@ class Sincronizador:
             total += len(envio)
             if len(filas) < LOTE:
                 return total
+        return total
 
     # ---------- bajar ----------
     def bajar(self, con, tablas) -> int:
         total = 0
-        while True:
+        while not self.parar():
             with con.cursor() as cur:
                 desde = int(self._estado(cur, "pull_hasta"))
             res = self._llamar("pull", desde=desde, limite=LOTE)
@@ -246,6 +250,7 @@ class Sincronizador:
             total += len(cambios)
             if len(cambios) < LOTE:
                 return total
+        return total
 
     @staticmethod
     def _upsert(cur, t, fila):
@@ -298,7 +303,8 @@ class Sincronizador:
                     tablas = self.tablas(cur)
             subidos = self.subir(con, tablas)
             bajados = self.bajar(con, tablas)
-            self.subir_usuarios(con)
+            if not self.parar():
+                self.subir_usuarios(con)
             return {"subidos": subidos, "bajados": bajados}
         finally:
             con.close()

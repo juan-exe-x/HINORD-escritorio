@@ -1,10 +1,21 @@
 """Sincronización sin red ni MariaDB: una conexión simulada reproduce las situaciones delicadas."""
+import gc
 import io
 import json
+import os
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from hinord.sync.agente import LOTE, ErrorSync, Sincronizador
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from hinord.sync import hilo  # noqa: E402
+from hinord.sync.agente import LOTE, ErrorSync, Sincronizador  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
 
 
 class BaseFalsa:
@@ -106,6 +117,67 @@ class Subida(unittest.TestCase):
         self.base.anotar(1, 'tabla_vieja', 1)
         self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), 0)
         self.assertEqual((self.enviados, self.base.cambios), ([], {}))
+
+    def test_al_cerrar_se_detiene_entre_lotes(self):
+        """Se cierra la sesión mientras se envía el primer lote: no se empieza el segundo y no se pierde nada."""
+        for i in range(1, 2 * LOTE + 1):
+            self.base.anotar(i, 'insumo', i)
+        cerrar = []
+        self.s.parar = lambda: bool(cerrar)
+        self.al_enviar = lambda: cerrar.append(True)
+        self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), LOTE)
+        self.assertEqual(sorted(self.base.cambios), list(range(LOTE + 1, 2 * LOTE + 1)))   # quedan para la próxima vez
+        cerrar.clear()
+        self.al_enviar = None
+        self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), LOTE)
+        self.assertEqual(self.base.cambios, {})
+
+    def test_si_ya_se_pidio_parar_no_baja_nada(self):
+        self.s.parar = lambda: True
+        self.s._llamar = lambda *a, **k: self.fail('no debía llamar a la web')
+        self.assertEqual(self.s.bajar(self.base, {'insumo': ['id']}), 0)
+        self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), 0)
+
+
+class CerrarSesion(unittest.TestCase):
+    """Cerrar sesión mientras la web tarda en responder no debe tumbar el programa."""
+
+    def test_envio_lento_no_impide_cerrar_la_ventana(self):
+        entro, soltar = threading.Event(), threading.Event()
+        vio_parar = []
+
+        class SincronizadorLento:
+            def __init__(self, parar=None):
+                self.parar = parar
+
+            def ciclo(self):
+                entro.set()
+                soltar.wait(10)                  # la web no responde todavía
+                vio_parar.append(self.parar())
+                return {'subidos': 0, 'bajados': 0}
+
+        ventana = QObject()
+        with patch.object(hilo, 'Sincronizador', SincronizadorLento), patch.object(hilo, 'config_sync', return_value={'intervalo': 10}), \
+                patch.object(hilo.HiloSync, 'ESPERA_MS', 50):
+            h = hilo.HiloSync(ventana)
+            h.start()
+            try:
+                self.assertTrue(entro.wait(5))
+                inicio = time.monotonic()
+                h.detener()
+                self.assertLess(time.monotonic() - inicio, 2)
+                self.assertTrue(h.isRunning())
+                self.assertIsNone(h.parent())                    # ya no se destruye junto con la ventana
+                self.assertIn(h, hilo._cerrando)
+                del ventana                                      # cerrar sesión destruye la ventana
+                gc.collect()
+                app.processEvents()
+            finally:
+                soltar.set()
+                self.assertTrue(h.wait(5000))
+        app.processEvents()                                      # entrega la señal finished
+        self.assertNotIn(h, hilo._cerrando)
+        self.assertEqual(vio_parar, [True])
 
 
 class RespuestaFalsa(io.BytesIO):
