@@ -183,15 +183,19 @@ class Sincronizador:
         return {k: _valor(v) for k, v in f.items()} if f else None
 
     def subir(self, con, tablas) -> int:
+        """Envía a la web las anotaciones de hinord_cambios, de a LOTE, y después borra exactamente las que envió.
+
+        Antes se guardaba un umbral («subido hasta el id N») y se borraba todo id <= N. Una anotación con un id menor
+        cuya transacción terminaba tarde quedaba por debajo del umbral y nunca se subía. Ahora no hay umbral: lo que
+        siga en la tabla se envía en la siguiente vuelta.
+        """
         total = 0
         while True:
             with con.cursor() as cur:
-                desde = int(self._estado(cur, "push_hasta"))
-                cur.execute("SELECT id,tabla,pk,op FROM hinord_cambios WHERE id>%s ORDER BY id LIMIT %s", (desde, LOTE))
+                cur.execute("SELECT id,tabla,pk,op FROM hinord_cambios ORDER BY id LIMIT %s", (LOTE,))
                 filas = cur.fetchall()
                 if not filas:
                     return total
-                ultimo = filas[-1]["id"]
                 final = {}
                 for f in filas:  # el último cambio de cada fila es el que cuenta
                     if f["tabla"] in tablas:
@@ -203,9 +207,9 @@ class Sincronizador:
                     envio.append({"t": t, "pk": pkvals, "op": "U" if fila else "D", "fila": fila})
             if envio:
                 self._llamar("push", cambios=envio)
+            ids = [f["id"] for f in filas]
             with con.cursor() as cur:
-                self._guardar_estado(cur, "push_hasta", ultimo)
-                cur.execute("DELETE FROM hinord_cambios WHERE id<=%s", (ultimo,))
+                cur.execute(f"DELETE FROM hinord_cambios WHERE id IN ({','.join(['%s'] * len(ids))})", ids)
             total += len(envio)
             if len(filas) < LOTE:
                 return total
