@@ -5,7 +5,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QTabWidget,QLineEdit,QComboBox,QDoubleSpinBox,
     QCheckBox,QLabel,QInputDialog,QAbstractItemView,QSizePolicy,QLayout)
-from .reproduccion import Pantalla, fecha, ESTILO_REPRODUCCION
+from .reproduccion import Pantalla, fecha, rellenar, ESTILO_REPRODUCCION
 from . import mensajes
 from ..dao.insumo_dao import InsumoDAO, numero, total_linea
 from ..dao.registro_dao import RegistroDAO
@@ -91,7 +91,7 @@ class Inventario(Pagina):
         self.boton('Activar / desactivar seleccionado',self.activar)
         self.tabla.itemSelectionChanged.connect(self.cargar)
         self.buscar.returnPressed.connect(lambda:self.ejecutar(self.recargar))
-        self.recargar()
+        self.recargar();self.nuevo()
 
     def nuevo(self):
         self.id_insumo=None
@@ -114,7 +114,7 @@ class Inventario(Pagina):
         self.dao.guardar_insumo(dict(nombre=self.nombre.text(),unidad_medida=self.unidad.text(),
             descripcion=self.descripcion.text(),id_categoria=self.categoria.currentData(),
             precio_unitario=str(self.precio.value()),stock_minimo=str(self.minimo.value())),self.id_insumo)
-        self.recargar();self.avisar('Producto guardado. El stock se conserva; use Compras para agregar existencias.')
+        self.recargar();self.nuevo();self.avisar('Producto guardado. El stock se conserva; use Compras para agregar existencias.')
 
     def nueva_categoria(self):
         nombre,ok=QInputDialog.getText(self,'Categoría','Nombre de la categoría:')
@@ -124,11 +124,12 @@ class Inventario(Pagina):
     def activar(self):
         f=self.seleccionado();accion='desactivar' if f['activo'] else 'activar'
         if mensajes.confirmar(self,'Insumos',f"¿Desea {accion} {f['nombre']}? Se conserva todo el historial."):
-            self.dao.activar(f['id_insumo'],not f['activo']);self.recargar()
+            self.dao.activar(f['id_insumo'],not f['activo']);self.recargar();self.nuevo()
 
     def recargar(self):
-        self.categoria.clear();self.categoria.addItem('Seleccione…',None)
-        for c in self.dao.categorias():self.categoria.addItem(c['nombre'],c['id_categoria'])
+        """Actualiza la lista sin tocar el formulario: antes llamaba a nuevo() y la recarga automática por
+        sincronización borraba el producto que se estaba escribiendo."""
+        rellenar(self.categoria,[(c['nombre'],c['id_categoria']) for c in self.dao.categorias()])
         filas=self.dao.inventario(self.buscar.text(),self.inactivos.isChecked())
         activos=[f for f in filas if f['activo']]
         bajos=agotados=0
@@ -139,7 +140,6 @@ class Inventario(Pagina):
                 bajos+=0<f['stock_actual']<=f['stock_minimo']
         self.mostrar(filas,['id_insumo','nombre','categoria','stock_actual','unidad_medida','stock_minimo','precio_unitario','estado_stock','activo'])
         self.resumen.setText(f'{len(activos)} productos activos · {bajos} con stock bajo · {agotados} agotados (filtro actual)')
-        self.nuevo()
 
 
 class Compras(Pagina):
@@ -185,13 +185,14 @@ class Compras(Pagina):
         total=dinero(sum((l['subtotal'] for l in self.carrito),Decimal(0)))
         if not mensajes.confirmar(self,'Confirmar compra',f'¿Guardar {len(self.carrito)} línea(s) por {total}? Todas se sumarán al inventario.'):return
         self.dao.comprar(self.carrito,self.fecha.date().toPython(),self.proveedor.text(),self.factura.text(),self.obs.text())
-        self.carrito.clear();self.factura.clear();self.obs.clear();self.recargar()
+        self.carrito.clear();self.factura.clear();self.obs.clear();self.producto.setCurrentIndex(0);self.recargar()
         self.avisar('Compra registrada. Se actualizaron existencias y precios. Consulte el historial de compras.')
 
     def recargar(self):
-        self.producto.clear();self.producto.addItem('Seleccione…',None)
-        for p in self.dao.inventario():self.producto.addItem('Inventario · '+p['nombre']+' · '+p['unidad_medida'],p)
-        for p in self.dao.catalogo():self.producto.addItem('Catálogo · '+p['nombre']+' · '+str(p['unidad_medida'] or ''),p)
+        # Se conserva el producto elegido (por su id) sin volver a sugerir el precio: no se pisa el que escribió el usuario.
+        rellenar(self.producto,[('Inventario · '+p['nombre']+' · '+p['unidad_medida'],p) for p in self.dao.inventario()]+
+                 [('Catálogo · '+p['nombre']+' · '+str(p['unidad_medida'] or ''),p) for p in self.dao.catalogo()],
+                 clave=lambda p:('inventario',p['id_insumo']) if 'id_insumo' in p else ('catalogo',p.get('id')))
         self.ver_carrito()
 
 
@@ -237,7 +238,7 @@ class Consumos(Pagina):
         cantidad=numero(str(self.cantidad.value()),True)
         if not mensajes.confirmar(self,'Confirmar consumo',f"¿Descontar {cantidad} {p['unidad_medida']} de {p['nombre']}?"+(' También se descontará 1 unidad de la herramienta.' if self.herramienta.currentData() else '')):return
         ids=self.dao.consumir(p['id_insumo'],cantidad,self.fecha.date().toPython(),self.animal.currentData(),self.lote.text(),self.motivo.text(),self.herramienta.currentData())
-        self.cantidad.setValue(0);self.motivo.clear();self.recargar()
+        self.cantidad.setValue(0);self.motivo.clear();self.producto.setCurrentIndex(0);self.herramienta.setCurrentIndex(0);self.recargar()
         self.avisar(f'Se guardaron {len(ids)} consumo(s) y se actualizó el inventario.')
 
     def anular(self):
@@ -247,16 +248,13 @@ class Consumos(Pagina):
         if ok:self.dao.anular_uso(f['id_uso'],motivo);self.recargar();self.avisar('Consumo anulado. Se devolvió el stock y se conservó el registro original.')
 
     def recargar(self):
-        animal_id=self.animal.currentData()
-        self.producto.clear();self.producto.addItem('Seleccione…',None)
-        self.herramienta.clear();self.herramienta.addItem('Sin herramienta adicional',None)
-        for p in self.dao.inventario():
-            self.producto.addItem(p['nombre']+' · '+p['unidad_medida'],p)
-            self.herramienta.addItem(p['nombre']+' · '+p['unidad_medida'],p['id_insumo'])
-        self.animal.clear();self.animal.addItem('Finca / lote, sin animal',None)
-        for a in RegistroDAO().listar(limite=100000):
-            if a.estado_animal=='Activo':self.animal.addItem(f'{a.nombre} · {a.idica}',a.idregistro)
-        self.animal.setCurrentIndex(max(0,self.animal.findData(animal_id)))
+        # Se conservan producto, herramienta y animal elegidos; el detalle se recalcula con el stock nuevo.
+        inventario=self.dao.inventario()
+        rellenar(self.producto,[(p['nombre']+' · '+p['unidad_medida'],p) for p in inventario],clave=lambda p:p['id_insumo'])
+        rellenar(self.herramienta,[(p['nombre']+' · '+p['unidad_medida'],p['id_insumo']) for p in inventario],vacio='Sin herramienta adicional')
+        rellenar(self.animal,[(f'{a.nombre} · {a.idica}',a.idregistro) for a in RegistroDAO().listar(limite=100000) if a.estado_animal=='Activo'],
+                 vacio='Finca / lote, sin animal')
+        self.actualizar_detalle()
         if self.filtrar_animal.isChecked() and not self.animal.currentData():raise ValueError('Seleccione un animal para filtrar su historial.')
         filas=self.dao.usos(id_animal=self.animal.currentData() if self.filtrar_animal.isChecked() else None)
         self.mostrar(filas,['id_uso','fecha_uso','producto','cantidad','unidad_medida','precio_unitario','valor_total','animal','lote','motivo','estado','motivo_anulacion'])

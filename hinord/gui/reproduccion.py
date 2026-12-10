@@ -41,6 +41,36 @@ def elegir(control, texto):
     return control.currentText()
 
 
+def rellenar(control, opciones, vacio='Seleccione…', clave=None):
+    """Vuelve a llenar un combo de registros con pares (texto, dato) sin perder lo que el usuario tenía elegido.
+
+    Antes cada recarga (también la automática cuando llegan cambios de la web) vaciaba el combo y lo dejaba en
+    «Seleccione…», y un formulario a medio llenar perdía la vaca, el producto o la gestación elegidos. Ahora, si lo
+    elegido sigue en la lista, queda elegido (se compara clave(dato); por defecto, el dato mismo) y no se emite ninguna
+    señal. Si desapareció, o el combo estaba vacío, queda `vacio` y se emite currentIndexChanged para que la pantalla
+    actualice lo que dependa de él.
+    """
+    clave = clave or (lambda d: d)
+    anterior = control.currentData()
+    previo = None if anterior is None else clave(anterior)
+    estaba_vacio = control.count() == 0
+    elegido = None
+    control.blockSignals(True)
+    try:
+        control.clear()
+        if vacio is not None:
+            control.addItem(vacio, None)
+        for texto, dato in opciones:
+            control.addItem(texto, dato)
+            if elegido is None and previo is not None and dato is not None and clave(dato) == previo:
+                elegido = control.count() - 1
+        control.setCurrentIndex(elegido if elegido is not None else (0 if control.count() else -1))
+    finally:
+        control.blockSignals(False)
+    if estaba_vacio or (previo is not None and elegido is None):
+        control.currentIndexChanged.emit(control.currentIndex())
+
+
 def fecha():
     d = QDateEdit(QDate.currentDate())
     d.setCalendarPopup(True)
@@ -232,11 +262,8 @@ class Pantalla(QWidget):
         self.recargar()
 
     def animales(self, control, sexo):
-        control.clear()
-        control.addItem('Seleccione…', None)
-        for a in RegistroDAO().listar(limite=100000):
-            if a.sexo.upper() == sexo and a.estado_animal == 'Activo':
-                control.addItem(f'{a.nombre} · {a.idica}', a.idregistro)
+        rellenar(control, [(f'{a.nombre} · {a.idica}', a.idregistro) for a in RegistroDAO().listar(limite=100000)
+                           if a.sexo.upper() == sexo and a.estado_animal == 'Activo'])
 
 
 class LotesSemen(Pantalla):
@@ -347,6 +374,8 @@ class Gestaciones(Pantalla):
                       id_donante=origen if t == TIPOS_FECUNDACION[2] else None,
                       fecha_servicio=self.servicio.date().toPython(), observaciones=self.observaciones.text().strip())
         self.resultado(self.dao.insertar(g) > 0)
+        for control in (self.vaca, self.toro, self.lote, self.donante):   # servicio guardado: el formulario queda listo para otro
+            control.setCurrentIndex(0)
 
     def confirmar(self):
         g = self.seleccionado()
@@ -357,9 +386,7 @@ class Gestaciones(Pantalla):
         self.animales(self.vaca, 'HEMBRA')
         self.animales(self.toro, 'MACHO')
         self.animales(self.donante, 'HEMBRA')
-        self.lote.clear()
-        self.lote.addItem('Seleccione…', None)
-        for l in LoteSemenDAO().obtener_disponibles(): self.lote.addItem(str(l), l.id_lote)
+        rellenar(self.lote, [(str(l), l.id_lote) for l in LoteSemenDAO().obtener_disponibles()])
         self.campos()
         self.mostrar(self.dao.obtener_activas(), ['id_gestacion', 'nombre_vaca', 'idica_vaca', 'tipo_fecundacion', 'fecha_servicio', 'fecha_parto_estimada', 'estado', 'alerta'])
 
@@ -428,9 +455,7 @@ class Partos(Pantalla):
         self.idica.clear()
 
     def recargar(self):
-        self.gestacion.clear()
-        self.gestacion.addItem('Seleccione…', None)
-        for g in GestacionDAO().obtener_activas(): self.gestacion.addItem(f'{g.nombre_vaca} · servicio {g.id_gestacion}', g.id_gestacion)
+        rellenar(self.gestacion, [(f'{g.nombre_vaca} · servicio {g.id_gestacion}', g.id_gestacion) for g in GestacionDAO().obtener_activas()])
         self.mostrar(self.dao.buscar_madre_y_crias(), ['id_parto', 'nombre_madre', 'fecha_parto', 'tipo_parto', 'cantidad_crias', 'condicion_madre', 'observaciones'])
 
 

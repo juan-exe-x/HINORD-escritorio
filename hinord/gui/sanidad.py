@@ -5,7 +5,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QLineEdit, QSpinBox
 from . import mensajes
-from .reproduccion import Pantalla, combo, elegir, fecha
+from .reproduccion import Pantalla, combo, elegir, fecha, rellenar
 from ..dao.prevencion_dao import PrevencionDAO
 from ..dao.registro_dao import RegistroDAO
 from ..reglas import INTERVALOS_VACUNA, NOTAS_VACUNA, VIAS_ADMINISTRACION, proxima_aplicacion
@@ -71,15 +71,11 @@ class Sanidad(Pantalla):
         self.proxima.setText(f.strftime('%d/%m/%Y') if f else 'Sin programar')
 
     def llenar_combos(self):
-        self.animal.clear()
-        self.animal.addItem('Seleccione…', None)
-        for a in RegistroDAO().listar(limite=100000):
-            if a.estado_animal == 'Activo':
-                self.animal.addItem(f'{a.nombre} · {a.idica}', a.idregistro)
-        self.insumo.clear()
-        self.insumo.addItem('No descontar de inventario', None)
-        for i in self.dao.insumos_disponibles():
-            self.insumo.addItem(f"{i['nombre']} · disponible {i['stock_actual']} {i['unidad_medida'] or ''}".strip(), i['id_insumo'])
+        """Conserva el animal y el insumo elegidos (la recarga automática por sincronización no borra el formulario)."""
+        rellenar(self.animal, [(f'{a.nombre} · {a.idica}', a.idregistro) for a in RegistroDAO().listar(limite=100000)
+                               if a.estado_animal == 'Activo'])
+        rellenar(self.insumo, [(f"{i['nombre']} · disponible {i['stock_actual']} {i['unidad_medida'] or ''}".strip(), i['id_insumo'])
+                               for i in self.dao.insumos_disponibles()], vacio='No descontar de inventario')
 
     def nuevo(self):
         self.id_prevencion = None

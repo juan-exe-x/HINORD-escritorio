@@ -5,7 +5,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QInputDialog, QLabel, QLineEdit
 from . import mensajes
-from .reproduccion import Pantalla, combo, fecha
+from .reproduccion import Pantalla, combo, fecha, rellenar
 from ..dao.venta_animal_dao import VentaAnimalDAO
 from ..reglas import DESTINOS_VENTA, MODALIDADES_CARNE, TIPOS_COMPRADOR, TIPOS_VENTA, precio_por_peso, rendimiento_canal
 
@@ -103,14 +103,10 @@ class VentaAnimal(Pantalla):
             self.info.setText(f"{a['raza'] or 'Sin raza'} · {a['clasificacion'] or 'Sin clasificar'} · {partos} parto(s) en la finca")
 
     def llenar_animales(self):
+        """Conserva el animal elegido y su resumen; si ya no está disponible (por ejemplo, se vendió desde la web),
+        el combo vuelve a «Seleccione…» y cambio_animal borra el resumen."""
         self.animales = self.dao.animales_disponibles()
-        self.animal.blockSignals(True)
-        self.animal.clear()
-        self.animal.addItem('Seleccione…', None)
-        for a in self.animales:
-            self.animal.addItem(f"{a['nombre']} · {a['IDICA']}", a['idregistro'])
-        self.animal.blockSignals(False)
-        self.info.setText('')
+        rellenar(self.animal, [(f"{a['nombre']} · {a['IDICA']}", a['idregistro']) for a in self.animales])
 
     def datos(self):
         d = dict(id_animal=self.animal.currentData(), fecha_venta=self.fecha.date().toPython(), tipo_venta=self.tipo.currentText(),
