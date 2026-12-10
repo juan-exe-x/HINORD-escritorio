@@ -69,5 +69,26 @@ class SincronizacionApagadaEnPruebas(unittest.TestCase):
             self.assertEqual(w.etiqueta_sync.text(), 'Sincronización desactivada')
 
 
+class IntervaloDeSincronizacion(unittest.TestCase):
+    def test_numeros_validos_y_minimo(self):
+        for escrito, esperado in [('10', 10), (' 25 ', 25), ('1', 3), ('0', 3), ('-5', 3), ('', 10)]:
+            with self.subTest(escrito=escrito), entorno(intervalo=escrito):
+                self.assertEqual(config_sync()['intervalo'], esperado)
+
+    def test_un_valor_que_no_es_un_numero_usa_el_de_defecto_y_avisa(self):
+        for escrito in ('10s', 'diez', '2.5'):
+            with self.subTest(escrito=escrito), entorno(intervalo=escrito), self.assertLogs('hinord.config', 'WARNING'):
+                self.assertEqual(config_sync()['intervalo'], 10)
+                self.assertTrue(sync_activo())
+
+    def test_la_ventana_principal_abre_con_un_intervalo_mal_escrito(self):
+        # La ventana principal llama a sync_activo() al abrir: antes «intervalo = 10s» cerraba el programa tras el login.
+        from hinord.gui.ventana_principal import VentanaPrincipal
+        with entorno(intervalo='10s', HINORD_SYNC_DESACTIVADA='1'), patch('hinord.gui.ventana_principal.RegistroAnimales', QWidget):
+            w = VentanaPrincipal('QA')
+            self.addCleanup(w.deleteLater)
+            self.assertIsNone(w.hilo_sync)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,12 +1,30 @@
 """Lee la configuración de la base de datos (en Java estaba escrita dentro de conexion.java)."""
 import configparser
+import logging
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+log = logging.getLogger(__name__)
+
 RAIZ = Path(__file__).resolve().parent.parent
 DEFECTO = {"host": "127.0.0.1", "port": "3306", "database": "ganadb", "user": "hinord_user", "password": ""}
 VERDADERO = ("si", "sí", "1", "true", "yes", "on")
+INTERVALO_DEFECTO = 10      # segundos entre sincronizaciones
+INTERVALO_MINIMO = 3
+
+
+def _intervalo(valor) -> int:
+    """Segundos entre sincronizaciones según config.ini. Antes un valor como «10s» o «diez» detenía el programa al
+    abrir la ventana principal; ahora se avisa en el registro y se usa el valor por defecto."""
+    texto = str(valor if valor is not None else "").strip()
+    if not texto:
+        return INTERVALO_DEFECTO
+    try:
+        return max(INTERVALO_MINIMO, int(texto))
+    except ValueError:
+        log.warning("config.ini: intervalo = %r no es un número entero de segundos; se usa %s.", texto, INTERVALO_DEFECTO)
+        return INTERVALO_DEFECTO
 
 
 def es_local(url: str) -> bool:
@@ -37,7 +55,7 @@ def config_sync() -> dict:
     La sincronización queda apagada, diga lo que diga config.ini, si HINORD_SYNC_DESACTIVADA=1 (las pruebas la fijan)
     o si la base es de pruebas (*_test) y la URL no es de este equipo: datos de prueba nunca deben llegar a la web real.
     """
-    cfg = {"activo": "no", "url": "", "token": "", "intervalo": "10"}
+    cfg = {"activo": "no", "url": "", "token": "", "intervalo": str(INTERVALO_DEFECTO)}
     ruta = Path(os.environ.get("HINORD_CONFIG", RAIZ / "config.ini"))
     if ruta.is_file():
         lector = configparser.ConfigParser()
@@ -48,7 +66,7 @@ def config_sync() -> dict:
         if os.environ.get(var):
             cfg[clave] = os.environ[var]
     cfg["activo"] = str(cfg["activo"]).strip().lower() in VERDADERO
-    cfg["intervalo"] = max(3, int(cfg["intervalo"] or 10))
+    cfg["intervalo"] = _intervalo(cfg["intervalo"])
     if str(os.environ.get("HINORD_SYNC_DESACTIVADA", "")).strip().lower() in VERDADERO:
         cfg["activo"] = False
     elif str(cargar_config()["database"]).endswith("_test") and not es_local(cfg["url"]):
