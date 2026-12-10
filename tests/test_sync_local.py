@@ -1,8 +1,10 @@
 """Sincronización sin red ni MariaDB: una conexión simulada reproduce las situaciones delicadas."""
+import io
 import json
 import unittest
+from unittest.mock import patch
 
-from hinord.sync.agente import LOTE, Sincronizador
+from hinord.sync.agente import LOTE, ErrorSync, Sincronizador
 
 
 class BaseFalsa:
@@ -104,6 +106,38 @@ class Subida(unittest.TestCase):
         self.base.anotar(1, 'tabla_vieja', 1)
         self.assertEqual(self.s.subir(self.base, {'insumo': ['id']}), 0)
         self.assertEqual((self.enviados, self.base.cambios), ([], {}))
+
+
+class RespuestaFalsa(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class SoloHttps(unittest.TestCase):
+    """La clave viaja en cada envío: por http:// solo se permite hablar con un servidor de este equipo."""
+
+    def llamar(self, url):
+        with patch('urllib.request.urlopen', return_value=RespuestaFalsa(b'{"ok": true}')) as abrir:
+            resultado = Sincronizador(url=url, token='token-de-prueba-0123456789')._llamar('ping')
+        return resultado, abrir
+
+    def test_http_remoto_se_rechaza_sin_enviar_nada(self):
+        for url in ('http://mi-finca.com/api/sync.php', 'http://192.168.1.20:8080/api/sync.php', 'mi-finca.com/api/sync.php'):
+            with self.subTest(url=url), patch('urllib.request.urlopen') as abrir:
+                with self.assertRaisesRegex(ErrorSync, 'https://'):
+                    Sincronizador(url=url, token='token-de-prueba-0123456789')._llamar('ping')
+                abrir.assert_not_called()
+
+    def test_https_y_local_si_se_envian(self):
+        for url in ('https://mi-finca.com/api/sync.php', 'HTTPS://mi-finca.com/api/sync.php', 'http://localhost:8080/api/sync.php',
+                    'http://127.0.0.1:8765/api/sync.php'):
+            with self.subTest(url=url):
+                resultado, abrir = self.llamar(url)
+                self.assertEqual(resultado, {'ok': True})
+                abrir.assert_called_once()
 
 
 if __name__ == '__main__':

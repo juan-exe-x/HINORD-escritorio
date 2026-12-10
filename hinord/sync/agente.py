@@ -16,7 +16,7 @@ import logging
 import urllib.error
 import urllib.request
 
-from ..config import config_sync, sync_activo  # noqa: F401  (se reexportan)
+from ..config import config_sync, es_local, sync_activo  # noqa: F401  (se reexportan)
 from .. import seguridad
 from ..conexion import conectar
 from ..dao.usuario_dao import migrar_a_hash
@@ -72,6 +72,10 @@ class Sincronizador:
 
     # ---------- red ----------
     def _llamar(self, accion: str, **datos) -> dict:
+        # La clave (token) y los hashes de contraseñas viajan en cada envío: sin https cualquiera en la red los vería.
+        if not str(self.url).lower().startswith("https://") and not es_local(self.url):
+            raise ErrorSync("Por seguridad la dirección de sincronización debe empezar por https:// "
+                            "(http:// solo se acepta para un servidor de este mismo equipo). Corríjala en config.ini.")
         cuerpo = json.dumps({"accion": accion, **datos}, ensure_ascii=False, default=str).encode("utf-8")
         url = self.url
         # Algunos hostings gratuitos piden una cookie calculada (reto anti-bot); se resuelve sola y se reutiliza.
