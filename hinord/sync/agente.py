@@ -13,6 +13,7 @@ import decimal
 import hashlib
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 
@@ -117,7 +118,11 @@ class Sincronizador:
         try:
             res = json.loads(texto)
         except ValueError:
-            raise ErrorSync("El servidor no respondió con JSON (¿URL correcta?)") from None
+            # Se muestra el comienzo de la respuesta: con la URL correcta, suele ser un aviso o error de PHP impreso
+            # delante del JSON (p. ej. «Deprecated» en PHP 8.5 con display_errors activo en el servidor).
+            inicio = " ".join(re.sub(r"<[^>]*>", "", texto).split())[:160]
+            raise ErrorSync("El servidor no respondió con JSON (¿URL correcta? ¿PHP muestra avisos en la respuesta?)"
+                            + (f". Respondió: «{inicio}»" if inicio else "")) from None
         if not res.get("ok"):
             raise ErrorSync(res.get("error", "Error desconocido del servidor"))
         return res

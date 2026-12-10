@@ -340,6 +340,20 @@ class SoloHttps(unittest.TestCase):
                     Sincronizador(url=url, token='token-de-prueba-0123456789')._llamar('ping')
                 abrir.assert_not_called()
 
+    def test_respuesta_que_no_es_json_muestra_lo_que_llego(self):
+        # Así respondía el sync.php de la web con PHP 8.5: el aviso en HTML delante del JSON. Antes el mensaje solo
+        # preguntaba «¿URL correcta?», aunque la URL estaba bien.
+        aviso = (b'<br />\n<b>Deprecated</b>:  Constant PDO::MYSQL_ATTR_INIT_COMMAND is deprecated since 8.5 in '
+                 b'<b>/var/www/includes/db.php</b> on line <b>20</b><br />\n{"ok":true}')
+        with patch('urllib.request.urlopen', return_value=RespuestaFalsa(aviso)):
+            with self.assertRaises(ErrorSync) as ctx:
+                Sincronizador(url='https://mi-finca.com/api/sync.php', token='token-de-prueba-0123456789')._llamar('ping')
+        self.assertIn('Respondió: «Deprecated: Constant PDO::MYSQL_ATTR_INIT_COMMAND is deprecated', str(ctx.exception))
+        self.assertNotIn('<b>', str(ctx.exception))
+        with patch('urllib.request.urlopen', return_value=RespuestaFalsa(b'')):
+            with self.assertRaisesRegex(ErrorSync, r'no respondió con JSON \(¿URL correcta\? ¿PHP muestra avisos en la respuesta\?\)$'):
+                Sincronizador(url='https://mi-finca.com/api/sync.php', token='token-de-prueba-0123456789')._llamar('ping')
+
     def test_https_y_local_si_se_envian(self):
         for url in ('https://mi-finca.com/api/sync.php', 'HTTPS://mi-finca.com/api/sync.php', 'http://localhost:8080/api/sync.php',
                     'http://127.0.0.1:8765/api/sync.php'):
