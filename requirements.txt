@@ -1,3 +1,7 @@
-PyMySQL>=1.1
-PySide6-Essentials>=6.6
-openpyxl>=3.1
+# Dependencias del programa de escritorio HINORD. Necesita Python 3.10 o superior.
+#   pip install -r requirements.txt
+# Versión 1.1 probada con Python 3.14, PyMySQL 1.2.4, PySide6-Essentials 6.12.1 y openpyxl 3.1.5.
+# El tope (<2, <7, <4) evita que una versión mayor nueva, con cambios incompatibles, se instale sin probarla.
+PyMySQL>=1.1,<2
+PySide6-Essentials>=6.6,<7
+openpyxl>=3.1,<4

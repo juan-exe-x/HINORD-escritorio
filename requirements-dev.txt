@@ -1,4 +1,4 @@
-# Para desarrollar y ejecutar las pruebas: lo del programa más pytest.
+# Para desarrollar y ejecutar las pruebas: lo del programa más pytest (probado con pytest 9.2).
 #   pip install -r requirements-dev.txt
 -r requirements.txt
-pytest>=8
+pytest>=8,<10

@@ -3,11 +3,14 @@ import logging
 import os
 import sys
 
-from PySide6.QtWidgets import QApplication, QDialog
+if sys.version_info < (3, 10):     # antes de importar el programa, que con un Python viejo falla con un error confuso
+    sys.exit(f"HINORD necesita Python 3.10 o superior; este es Python {sys.version.split()[0]}.")
 
-from hinord.gui.login import LoginDialog
-from hinord.gui.tema import ESTILO, icono_hinord
-from hinord.gui.ventana_principal import VentanaPrincipal
+from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+
+from hinord.gui.login import LoginDialog  # noqa: E402
+from hinord.gui.tema import ESTILO, icono_hinord  # noqa: E402
+from hinord.gui.ventana_principal import VentanaPrincipal  # noqa: E402
 
 
 def main() -> int:
