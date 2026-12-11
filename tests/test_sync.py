@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 import urllib.request
@@ -16,7 +17,13 @@ from hinord.sync.agente import ErrorSync, Sincronizador
 TOKEN = "token-de-prueba-0123456789"
 CLAVE_DB = os.environ.get("HINORD_TEST_DB_PASSWORD", "")   # clave del usuario hinord_user en tu MariaDB de pruebas
 PUERTO = 8765
-RAIZ_WEB = os.environ.get("HINORD_WEB_DIR", "/home/claude/proy/web")
+
+
+def _raiz_web():
+    return os.environ.get("HINORD_WEB_DIR", "")   # carpeta de la página web (Pagina-HINORD), la que tiene api/sync.php
+
+
+RAIZ_WEB = _raiz_web()
 
 
 def _nube():
@@ -27,11 +34,13 @@ NUBE = _nube()
 
 
 def _se_puede_probar():
-    """Solo con php, HINORD_SYNC_TEST=1 y dos bases de prueba distintas: setUpClass instala triggers en la base local y
-    BORRA todas las tablas de la «nube». Antes solo se revisaba la local: con HINORD_SYNC_NUBE=ganadb se vaciaba la
-    base real, y con la misma base para las dos, la de pruebas."""
-    local, nube = os.environ.get("HINORD_DB_NAME", ""), _nube()
+    """Solo con php, HINORD_SYNC_TEST=1, la carpeta de la web y dos bases de prueba distintas: setUpClass instala
+    triggers en la base local y BORRA todas las tablas de la «nube». Antes solo se revisaba la local: con
+    HINORD_SYNC_NUBE=ganadb se vaciaba la base real, y con la misma base para las dos, la de pruebas. Y sin
+    HINORD_WEB_DIR se usaba una ruta de otro equipo: las pruebas fallaban sin decir por qué."""
+    local, nube, web = os.environ.get("HINORD_DB_NAME", ""), _nube(), _raiz_web()
     return bool(shutil.which("php") and os.environ.get("HINORD_SYNC_TEST") and os.environ.get("HINORD_TEST_DB")
+                and web and os.path.isfile(os.path.join(web, "api", "sync.php"))
                 and local.endswith("_test") and nube.endswith("_test") and nube != local)
 
 
@@ -58,17 +67,38 @@ class MismoServidor(unittest.TestCase):
         self.assertEqual((conexion.call_args.kwargs["host"], conexion.call_args.kwargs["port"]), ("10.0.0.9", 3399))
 
 
-class SoloBasesDePrueba(unittest.TestCase):
+class CuandoCorreTestSync(unittest.TestCase):
+    """TestSync borra tablas: solo corre con todo lo que necesita y contra dos bases de prueba."""
+    def setUp(self):
+        carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(carpeta.cleanup)
+        self.web = carpeta.name
+        os.mkdir(os.path.join(self.web, "api"))
+        open(os.path.join(self.web, "api", "sync.php"), "w").close()
+        self.listo = {"HINORD_SYNC_TEST": "1", "HINORD_TEST_DB": "1", "HINORD_DB_NAME": "ganadb_test",
+                      "HINORD_SYNC_NUBE": "ganadb_synccloud_test", "HINORD_WEB_DIR": self.web}
+        php = patch("shutil.which", return_value="/usr/bin/php")
+        php.start()
+        self.addCleanup(php.stop)
+
     def test_no_corre_si_la_nube_no_es_otra_base_de_prueba(self):
-        listo = {"HINORD_SYNC_TEST": "1", "HINORD_TEST_DB": "1", "HINORD_DB_NAME": "ganadb_test"}
-        with patch("shutil.which", return_value="/usr/bin/php"):
-            for nube, se_puede in (("ganadb_synccloud_test", True), ("ganadb", False), ("ganadb_test", False)):
-                with self.subTest(nube=nube), patch.dict(os.environ, dict(listo, HINORD_SYNC_NUBE=nube)):
-                    self.assertEqual(_se_puede_probar(), se_puede)
+        for nube, se_puede in (("ganadb_synccloud_test", True), ("ganadb", False), ("ganadb_test", False)):
+            with self.subTest(nube=nube), patch.dict(os.environ, dict(self.listo, HINORD_SYNC_NUBE=nube)):
+                self.assertEqual(_se_puede_probar(), se_puede)
+
+    def test_no_corre_sin_la_carpeta_de_la_web(self):
+        for web, se_puede in ((self.web, True), (os.path.join(self.web, "api"), False), ("", False), (None, False)):
+            with self.subTest(web=web), patch.dict(os.environ, self.listo):
+                if web is None:
+                    del os.environ["HINORD_WEB_DIR"]
+                else:
+                    os.environ["HINORD_WEB_DIR"] = web
+                self.assertEqual(_se_puede_probar(), se_puede)
 
 
-@unittest.skipUnless(_se_puede_probar(), "requiere php, HINORD_SYNC_TEST=1 y dos bases *_test distintas: la local (le instala "
-                                         "triggers) y la «nube» de HINORD_SYNC_NUBE, que se vacía")
+@unittest.skipUnless(_se_puede_probar(), "requiere php, HINORD_SYNC_TEST=1, HINORD_WEB_DIR (carpeta de la web con api/sync.php) "
+                                         "y dos bases *_test distintas: la local (le instala triggers) y la «nube» de "
+                                         "HINORD_SYNC_NUBE, que se vacía")
 class TestSync(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

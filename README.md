@@ -106,7 +106,7 @@ Las contraseñas se guardan con hash (PBKDF2-SHA256, `hinord/seguridad.py`). Si 
 - `bash ejecutar_pruebas.sh` (Mac y Linux) corre todo contra la copia `ganadb_test`, como en el paso 5.
 - Una sola prueba: `python -m pytest tests/test_reglas.py -v`. Sin las variables de abajo, se saltan las que necesitan base de datos.
 - Las pruebas con base de datos solo corren con `HINORD_TEST_DB=1` y una base cuyo nombre termine en `_test` (`HINORD_DB_NAME=ganadb_test`), así nunca usan `ganadb`. Tampoco sincronizan con la web: `tests/__init__.py` y el script fijan `HINORD_SYNC_DESACTIVADA=1`.
-- Las pruebas de sincronización contra el `sync.php` real (`tests/test_sync.py`) necesitan, además, `php`. También necesitan otra base vacía que hace de «nube»: `HINORD_SYNC_NUBE`, por defecto `ganadb_synccloud_test`. **La prueba borra todas las tablas de esa base.** Por eso solo corre si su nombre termina en `_test` y es distinta de la local. Usan el mismo servidor de MariaDB que `config.ini`:
+- Las pruebas de sincronización contra el `sync.php` real (`tests/test_sync.py`) necesitan, además, `php` y la carpeta de la página web en `HINORD_WEB_DIR`; si falta algo, se saltan y dicen qué. También necesitan otra base vacía que hace de «nube»: `HINORD_SYNC_NUBE`, por defecto `ganadb_synccloud_test`. **La prueba borra todas las tablas de esa base.** Por eso solo corre si su nombre termina en `_test` y es distinta de la local. Usan el mismo servidor de MariaDB que `config.ini`:
 
       sudo mariadb -e "CREATE DATABASE IF NOT EXISTS ganadb_synccloud_test CHARACTER SET utf8mb4; GRANT ALL ON ganadb_synccloud_test.* TO 'hinord_user'@'localhost';"
       export HINORD_SYNC_TEST=1 HINORD_WEB_DIR=ruta/de/Pagina-HINORD HINORD_TEST_DB_PASSWORD='clave de hinord_user'
