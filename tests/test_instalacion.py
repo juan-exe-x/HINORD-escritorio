@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import tokenize
 import unittest
 from contextlib import closing
@@ -107,12 +108,25 @@ class ScriptDePruebas(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-def archivos_python():
-    return sorted(p for p in RAIZ.rglob('*.py') if not {'venv', '.venv', '.claude', '__pycache__'} & set(p.relative_to(RAIZ).parts))
+def archivos_python(raiz=None):
+    """Los .py del programa y de sus pruebas: sin el venv, las carpetas ocultas (.claude, .git…) ni los respaldos
+    _respaldo_* que git ignora. Antes, en la carpeta principal, también se revisaban los respaldos."""
+    raiz = raiz or RAIZ
+    return sorted(p for p in raiz.rglob('*.py')
+                  if not any(d in ('venv', '__pycache__') or d.startswith(('.', '_respaldo_')) for d in p.relative_to(raiz).parts[:-1]))
 
 
 class VersionDePython(unittest.TestCase):
     """El README y requirements.txt prometen Python 3.10 o superior: el código no debe usar nada más nuevo."""
+
+    def test_solo_revisa_el_programa_y_sus_pruebas(self):
+        with tempfile.TemporaryDirectory() as t:
+            raiz = Path(t)
+            for f in ('app.py', 'hinord/dao/x.py', 'venv/lib/y.py', '.venv/z.py', '.claude/worktrees/copia/app.py',
+                      '_respaldo_antes_sync/app.py', 'hinord/__pycache__/w.py'):
+                (raiz / f).parent.mkdir(parents=True, exist_ok=True)
+                (raiz / f).write_text('', encoding='utf-8')
+            self.assertEqual([p.relative_to(raiz).as_posix() for p in archivos_python(raiz)], ['app.py', 'hinord/dao/x.py'])
 
     def test_todo_el_codigo_es_sintaxis_de_python_3_10(self):
         for ruta in archivos_python():
