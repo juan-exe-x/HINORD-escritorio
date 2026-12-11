@@ -8,8 +8,14 @@ import subprocess
 import tokenize
 import unittest
 from contextlib import closing
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from unittest.mock import patch
+
+try:
+    from packaging.requirements import Requirement
+except ImportError:      # packaging llega con pytest; con «python -m unittest» sin pytest, esas pruebas se saltan
+    Requirement = None
 
 from hinord import seguridad
 
@@ -58,6 +64,29 @@ class Dependencias(unittest.TestCase):
         dev = lineas('requirements-dev.txt')
         self.assertIn('-r requirements.txt', dev)
         self.assertTrue(any(l.lower().startswith('pytest') for l in dev), dev)
+
+    @unittest.skipUnless(Requirement, 'requiere el paquete packaging (viene con pytest)')
+    def test_lo_instalado_cumple_los_requisitos(self):
+        """Un venv viejo debe decir qué actualizar. Con PySide6 6.12.0 las pruebas pasaban y Python se caía al terminar
+        (Segmentation fault), sin ninguna pista de la causa."""
+        for archivo in ('requirements.txt', 'requirements-dev.txt'):
+            for linea in lineas(archivo):
+                if linea.startswith('-r'):
+                    continue
+                req = Requirement(linea)
+                with self.subTest(archivo=archivo, paquete=req.name):
+                    try:
+                        instalada = version(req.name)
+                    except PackageNotFoundError:
+                        self.fail(f'{req.name} no está instalado. Ejecute: pip install -r requirements-dev.txt')
+                    self.assertIn(instalada, req.specifier, f'{req.name} {instalada} no cumple {req.specifier} ({archivo}). '
+                                                            'Ejecute: pip install -r requirements-dev.txt')
+
+    @unittest.skipUnless(Requirement, 'requiere el paquete packaging (viene con pytest)')
+    def test_no_admite_pyside6_6_12_0(self):
+        pyside = next(Requirement(l) for l in lineas('requirements.txt') if l.lower().startswith('pyside6'))
+        self.assertNotIn('6.12.0', pyside.specifier)
+        self.assertIn('6.12.1', pyside.specifier)
 
 
 class ScriptDePruebas(unittest.TestCase):

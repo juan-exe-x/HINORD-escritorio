@@ -51,6 +51,7 @@ Revisión completa del programa de escritorio: errores corregidos, sincronizaci�
 ### Instalación, configuración y pruebas
 
 - `requirements.txt` y `requirements-dev.txt` con versión mínima y tope. `app.py` avisa si Python es anterior a 3.10.
+- PySide6-Essentials 6.12.1 o más nuevo: con la 6.12.0, Python se caía al terminar las pruebas (Segmentation fault), aunque todas pasaran. Una prueba avisa qué actualizar si el venv no cumple `requirements.txt`.
 - `config.example.ini` explica cada opción y las variables de entorno. Una clave con un `%` suelto ahora da un aviso claro: en ese archivo se escribe `%%`.
 - Si el servidor de sincronización no responde con JSON, el aviso muestra el comienzo de lo que respondió.
 - Las pruebas con el `sync.php` real usan el mismo servidor de MariaDB que `config.ini`, no muestran los avisos de PHP dentro del JSON y solo corren si la base «nube», que vacían, es otra base `*_test` y si `HINORD_WEB_DIR` lleva a la carpeta de la web. Si falta algo, se saltan y dicen qué.
